@@ -7,7 +7,7 @@
     <h1>{{ project['title'] }}</h1>
     <div class="tags">
       {% if can_edit %}
-      <form method="post" action="{{ url_for('views.set_status', pid=project['id']) }}" class="inline">
+      <form method="post" action="{{ url_for('views.set_status', key=project['key']) }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <select name="status" class="stage-select stage-{{ project['status'] }}" onchange="this.form.submit()" aria-label="Stage">
           {% for s in statuses %}<option {{ 'selected' if s == project['status'] }}>{{ s }}</option>{% endfor %}
@@ -16,16 +16,23 @@
       </form>
       {% else %}<span class="stage stage-{{ project['status'] }}">{{ project['status'] }}</span>{% endif %}
       {% for t in project['tags'].split(',') if t.strip() %}<a class="tag" href="{{ url_for('views.dashboard', tag=t.strip().lower()) }}">{{ t.strip() }}</a>{% endfor %}
-      <span class="muted small">you are {{ role }}</span>
     </div>
   </div>
   <nav class="toolbar">
-    {% if can_edit %}<a class="btn" href="{{ url_for('views.edit_project', pid=project['id']) }}">Edit</a>{% endif %}
-    <a class="btn" href="{{ url_for('views.members', pid=project['id']) }}">Sharing</a>
-    <a class="btn" href="{{ url_for('views.timeline', pid=project['id']) }}">Timeline</a>
-    <a class="btn" href="{{ url_for('views.export_markdown', pid=project['id']) }}">Export .md</a>
+    {% if can_edit %}<a class="btn" href="{{ url_for('views.edit_project', key=project['key']) }}">Edit</a>{% endif %}
+    <a class="btn" href="{{ url_for('views.timeline', key=project['key']) }}">Timeline</a>
+    <a class="btn" href="{{ url_for('views.export_markdown', key=project['key']) }}">Export summary</a>
   </nav>
 </div>
+
+{% if not can_edit %}<div class="flash">You have view-only access to this project's Dropbox folder, so you can't edit it here.</div>{% endif %}
+{% if conflicts %}
+<div class="flash warn">
+  <strong>Dropbox found conflicting edits</strong> (two people changed the same item at the same time).
+  Open these files, copy anything you need into the original, then delete the conflicted copy:
+  <ul class="small">{% for c in conflicts %}<li><code>{{ c }}</code></li>{% endfor %}</ul>
+</div>
+{% endif %}
 
 {% if project['summary'] %}<section class="card summary">{{ project['summary'] }}</section>{% endif %}
 
@@ -33,6 +40,7 @@
   <nav class="toc" aria-label="Sections">
     {% for key in order %}<a href="#{{ key }}">{{ entities[key].plural }} <span class="muted">{{ sections[key]|length }}</span></a>{% endfor %}
     <a href="#recent">Timeline</a>
+    <p class="muted small folder">Folder:<br><code>{{ project['path'] }}</code></p>
   </nav>
 
   <div class="sections">
@@ -41,20 +49,31 @@
     <div class="section-head">
       <div><h2>{{ ent.plural }}</h2><p class="muted small">{{ ent.blurb }}</p></div>
       <div class="toolbar">
-        {% if key == 'papers' and sections[key] %}<a class="btn small" href="{{ url_for('views.export_bibtex', pid=project['id']) }}">BibTeX</a>{% endif %}
-        {% if can_edit %}<a class="btn small primary" href="{{ url_for('views.new_item', pid=project['id'], key=key) }}">+ Add</a>{% endif %}
+        {% if key == 'papers' and sections[key] %}<a class="btn small" href="{{ url_for('views.export_ris', key=project['key']) }}" title="Import into EndNote with File › Import › Reference Manager (RIS)">Export to EndNote</a>{% endif %}
+        {% if can_edit %}<a class="btn small primary" href="{{ url_for('views.new_item', key=project['key'], ekey=key) }}">+ Add</a>{% endif %}
       </div>
     </div>
 
+    {% if key == 'papers' and can_edit %}
+    <details class="import">
+      <summary class="small">Import from EndNote…</summary>
+      <p class="muted small">In EndNote, select the references, then <em>File › Export</em>, set the output style to
+        <strong>RefMan (RIS) Export</strong>, and save. Choose that file here. Papers already in this project are skipped.</p>
+      <form method="post" action="{{ url_for('views.import_ris', key=project['key']) }}" enctype="multipart/form-data" class="logform">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="file" name="file" accept=".ris,.txt" required aria-label="RIS file">
+        <button class="btn primary small">Import</button>
+      </form>
+    </details>
+    {% endif %}
+
     {% for item in sections[key] %}
     <article class="item {{ 'done' if key == 'actions' and item['done'] }}" id="{{ key }}-{{ item['id'] }}">
-      {% if key == 'actions' %}
-        {% if can_edit %}
-        <form method="post" action="{{ url_for('views.toggle_action', pid=project['id'], iid=item['id']) }}" class="inline">
+      {% if key == 'actions' and can_edit %}
+        <form method="post" action="{{ url_for('views.toggle_action', key=project['key'], iid=item['id']) }}" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button class="check" aria-label="Toggle done">{{ '✓' if item['done'] else '' }}</button>
         </form>
-        {% endif %}
       {% endif %}
       <div class="item-body">
         <div class="item-title">
@@ -64,21 +83,25 @@
           {% else %}{{ item[ent.title_field] }}{% endif %}
         </div>
         <div class="item-meta small">
-          {% for f in ent.fields if f.name != ent.title_field %}
+          {% for f in ent.fields if f.name != ent.title_field and f.type != 'checkbox' %}
             {% if f.type == 'select' %}<span class="badge v-{{ item[f.name]|replace(' ', '-') }}">{{ item[f.name] }}</span>
-            {% elif f.type == 'date' and item[f.name] %}<span class="{{ 'overdue' if key in ('actions','opportunities') and item[f.name] < today and not item['done'] }}">{{ f.label }}: {{ item[f.name] }}</span>
-            {% elif f.type == 'ref' and item[f.name] %}<span>{{ f.label }}: {{ refs[f.ref].get(item[f.name], '?')|short(60) }}</span>
-            {% elif f.type in ('text',) and item[f.name] and f.name not in ('doi',) %}<span>{{ item[f.name] }}</span>
+            {% elif f.type == 'date' and item[f.name] %}<span class="{{ 'overdue' if f.name in ('due_date','deadline','access_expires','ethics_expires') and item[f.name] < today and not item['done'] and item.get('access_status') not in ('expired', 'declined') and item.get('status') not in ('submitted', 'accepted', 'rejected', 'skipped') }}">{{ f.label }}: {{ item[f.name] }}</span>
+            {% elif f.type == 'ref' and item[f.name] %}<span>{{ f.label }}: {{ refs[f.ref].get(item[f.name], '(deleted)')|short(60) }}</span>
+            {% elif f.type == 'url' and item[f.name] and key != 'papers' %}<a href="{{ item[f.name] }}" target="_blank" rel="noopener">{{ f.label }}</a>
+            {% elif f.type == 'text' and item[f.name] and f.name != 'doi' %}<span>{% if key in ('datasets', 'analyses') %}{{ f.label }}: {% endif %}{{ item[f.name] }}</span>
             {% endif %}
           {% endfor %}
         </div>
-        {% for f in ent.fields if f.type == 'textarea' and f.name != ent.title_field and item[f.name] %}
+        {% for f in ent.fields if f.type == 'textarea' and item[f.name] %}
         <div class="item-text small"><span class="label">{{ f.label }}</span> {{ item[f.name] }}</div>
         {% endfor %}
-        {% if key == 'hypotheses' and can_edit %}<a class="small" href="{{ url_for('views.new_item', pid=project['id'], key='experiments', hypothesis_id=item['id']) }}">+ log an experiment for this</a>{% endif %}
-        {% if key == 'collaborators' and can_edit %}<a class="small" href="{{ url_for('views.new_item', pid=project['id'], key='discussions', collaborator_id=item['id']) }}">+ log a discussion</a>{% endif %}
+        {% if can_edit %}
+          {% if key == 'hypotheses' %}<a class="small" href="{{ url_for('views.new_item', key=project['key'], ekey='analyses', hypothesis_id=item['id']) }}">+ log an analysis for this</a>{% endif %}
+          {% if key == 'datasets' %}<a class="small" href="{{ url_for('views.new_item', key=project['key'], ekey='analyses', dataset_id=item['id']) }}">+ log an analysis on this dataset</a>{% endif %}
+          {% if key == 'collaborators' %}<a class="small" href="{{ url_for('views.new_item', key=project['key'], ekey='discussions', collaborator_id=item['id']) }}">+ log a discussion</a>{% endif %}
+        {% endif %}
       </div>
-      {% if can_edit %}<a class="edit small" href="{{ url_for('views.edit_item', pid=project['id'], key=key, iid=item['id']) }}">Edit</a>{% endif %}
+      {% if can_edit %}<a class="edit small" href="{{ url_for('views.edit_item', key=project['key'], ekey=key, iid=item['id']) }}">Edit</a>{% endif %}
     </article>
     {% else %}
     <p class="muted small">None yet.</p>
@@ -89,12 +112,12 @@
   <section class="card" id="recent">
     <div class="section-head">
       <div><h2>Timeline</h2><p class="muted small">Work you log, plus changes recorded automatically.</p></div>
-      <a class="btn small" href="{{ url_for('views.timeline', pid=project['id']) }}">Full timeline</a>
+      <a class="btn small" href="{{ url_for('views.timeline', key=project['key']) }}">Full timeline</a>
     </div>
     {% if can_edit %}
-    <form method="post" action="{{ url_for('views.log_work', pid=project['id']) }}" class="logform">
+    <form method="post" action="{{ url_for('views.log_work', key=project['key']) }}" class="logform">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="back" value="{{ url_for('views.project', pid=project['id']) }}#recent">
+      <input type="hidden" name="back" value="{{ url_for('views.project', key=project['key']) }}#recent">
       <input name="text" placeholder="What did you work on?" required aria-label="Work done">
       <input type="date" name="date" value="{{ today }}" aria-label="Date">
       <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" aria-label="Hours">

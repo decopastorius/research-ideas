@@ -2,7 +2,7 @@
 {% block title %}{{ ent.singular }} · {{ project['title'] }}{% endblock %}
 {% block content %}
 <section class="narrow card">
-  <p class="crumbs"><a href="{{ url_for('views.project', pid=project['id']) }}#{{ ent.key }}">{{ project['title'] }}</a></p>
+  <p class="crumbs"><a href="{{ url_for('views.project', key=project['key']) }}#{{ ent.key }}">{{ project['title'] }}</a></p>
   <h1>{{ 'Add' if is_new else 'Edit' }} {{ ent.singular|lower }}</h1>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -29,11 +29,11 @@
     {% endfor %}
     <div class="actions-row">
       <button class="btn primary">Save</button>
-      <a class="btn" href="{{ url_for('views.project', pid=project['id']) }}#{{ ent.key }}">Cancel</a>
+      <a class="btn" href="{{ url_for('views.project', key=project['key']) }}#{{ ent.key }}">Cancel</a>
     </div>
   </form>
   {% if not is_new %}
-  <form method="post" action="{{ url_for('views.delete_item', pid=project['id'], key=ent.key, iid=iid) }}"
+  <form method="post" action="{{ url_for('views.delete_item', key=project['key'], ekey=ent.key, iid=iid) }}"
         onsubmit="return confirm('Delete this {{ ent.singular|lower }}?')" class="delete-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="btn danger small">Delete</button>

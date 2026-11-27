@@ -2,9 +2,9 @@
 <div class="tl {{ 'auto' if t['auto'] }} k-{{ t['kind'] }}">
   <span class="date">{{ t['date'] }}</span>
   <span class="tl-text">{{ t['text'] }}
-    <span class="muted small">{% if t['hours'] %}· {{ '%g'|format(t['hours']) }} h {% endif %}{% if t['user_name'] %}· {{ t['user_name'] }}{% endif %}</span></span>
+    <span class="muted small">{% if t['hours'] %}· {{ '%g'|format(t['hours']) }} h {% endif %}{% if t['by'] %}· {{ t['by'] }}{% endif %}</span></span>
   {% if delete_ok and not t['auto'] %}
-  <form method="post" action="{{ url_for('views.delete_log', pid=project['id'], eid=t['id']) }}" class="inline">
+  <form method="post" action="{{ url_for('views.delete_log', key=project['key'], iid=t['id']) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="link small" aria-label="Delete entry">×</button>
   </form>

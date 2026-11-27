@@ -13,22 +13,26 @@
       </select></label>
     <label>Tags <span class="muted small">comma separated</span>
       <input name="tags" value="{{ project['tags'] if project else request.form.get('tags', '') }}"></label>
+    {% if not project %}<p class="muted small">A new folder for this project will be created in <code>{{ root }}</code>.</p>{% endif %}
     <div class="actions-row">
       <button class="btn primary">Save</button>
-      <a class="btn" href="{{ url_for('views.project', pid=project['id']) if project else url_for('views.dashboard') }}">Cancel</a>
+      <a class="btn" href="{{ url_for('views.project', key=project['key']) if project else url_for('views.dashboard') }}">Cancel</a>
     </div>
   </form>
 </section>
 
-{% if project and project['role'] == 'owner' %}
-<section class="narrow card danger">
-  <h2>Delete this project</h2>
-  <p class="muted">This permanently deletes the project and everything in it, for all members.</p>
-  <form method="post" action="{{ url_for('views.delete_project', pid=project['id']) }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Type <strong>{{ project['title'] }}</strong> to confirm <input name="confirm_title"></label>
-    <button class="btn danger">Delete project</button>
-  </form>
+{% if project %}
+<section class="narrow card">
+  <h2>Sharing, renaming and deleting</h2>
+  <p class="muted small">This project is the folder <code>{{ project['path'] }}</code>. Use Dropbox to manage it:</p>
+  <ul class="small">
+    <li><strong>Share</strong>: in Dropbox, share this folder. Choose <em>Can edit</em> or <em>Can view</em>.
+      Collaborators who run Research Tracker point it at the folder where the shared project appears.</li>
+    <li><strong>Stop sharing</strong>: remove the person from the shared folder in Dropbox.</li>
+    <li><strong>Delete</strong>: delete the folder in Dropbox (it can be restored from Dropbox's deleted files for a while).
+      To set a project aside instead, change its stage to <em>parked</em>.</li>
+    <li>Changing the title here does not rename the folder, so shared links keep working.</li>
+  </ul>
 </section>
 {% endif %}
 {% endblock %}

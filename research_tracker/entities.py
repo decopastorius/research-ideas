@@ -1,16 +1,19 @@
 """Declarative description of each section of a project.
 
-Every section (hypotheses, papers, ...) is a table with a project_id column.
-Forms, validation, listing and the automatic timeline entries are all driven
-from these specs, so adding a field means adding one line here plus a column
-in schema.sql.
+Every section (hypotheses, papers, ...) is a sub-folder of the project folder
+holding one Markdown file per item. Forms, validation, listing, storage and the
+automatic timeline entries are all driven from these specs, so adding a field
+means adding one line here.
+
+Short fields are stored in the file's front matter; `textarea` fields are
+stored as `## Label` sections in the body, so the files stay readable.
 """
 from dataclasses import dataclass, field
+from typing import Callable
 
 PROJECT_STATUSES = [
     "seed", "exploring", "active", "writing", "submitted", "published", "parked",
 ]
-ROLES = ["owner", "editor", "viewer"]
 
 
 @dataclass
@@ -26,58 +29,116 @@ class Field:
 
 @dataclass
 class Entity:
-    key: str            # URL segment and table name
+    key: str            # folder name and URL segment
     singular: str
     plural: str
     fields: list
     title_field: str    # used in lists and timeline messages
-    order_by: str = "created_at DESC"
+    sort: Callable = None
     blurb: str = ""
 
-    def field(self, name):
-        return next(f for f in self.fields if f.name == name)
+    def body_fields(self):
+        return [f for f in self.fields if f.type == "textarea"]
+
+
+def _newest_first(items):
+    return sorted(items, key=lambda i: i.get("created", ""), reverse=True)
+
+
+def _dated_newest_first(date_field):
+    def sort(items):
+        return sorted(items, key=lambda i: (i.get(date_field) or "", i.get("created", ""), i.get("id", "")), reverse=True)
+    return sort
+
+
+def _soonest_first(date_field, first=None):
+    def sort(items):
+        items = sorted(items, key=lambda i: i.get("created", ""))
+        items = sorted(items, key=lambda i: (not i.get(date_field), i.get(date_field) or ""))
+        return sorted(items, key=first) if first else items
+    return sort
+
+
+def _ranked(field_name, order):
+    rank = {v: n for n, v in enumerate(order)}
+    def sort(items):
+        return sorted(_newest_first(items), key=lambda i: rank.get(i.get(field_name), len(rank)))
+    return sort
 
 
 ENTITIES = {
     e.key: e
     for e in [
         Entity(
-            key="hypotheses", singular="Hypothesis", plural="Hypotheses",
-            title_field="statement",
-            order_by="CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC",
-            blurb="Falsifiable claims this project is testing.",
+            key="actions", singular="Next action", plural="Next actions & open questions",
+            title_field="text", sort=_soonest_first("due_date", first=lambda i: bool(i.get("done"))),
+            blurb="What to do next, and questions still unanswered.",
             fields=[
-                Field("statement", "Statement", "textarea", required=True),
-                Field("rationale", "Rationale / prior evidence", "textarea"),
-                Field("status", "Status", "select",
-                      ["open", "supported", "refuted", "revised", "abandoned"]),
+                Field("text", "Description", required=True),
+                Field("kind", "Kind", "select", ["task", "question"]),
+                Field("due_date", "Due", "date"),
+                Field("done", "Done / answered", "checkbox"),
             ],
         ),
         Entity(
-            key="experiments", singular="Experiment", plural="Experiments & results",
-            title_field="title", order_by="date DESC, created_at DESC",
-            blurb="What you tried, what happened, and what it means for a hypothesis.",
+            key="hypotheses", singular="Hypothesis", plural="Hypotheses",
+            title_field="statement", sort=_ranked("status", ["open", "revised"]),
+            blurb="Falsifiable claims this project is testing.",
+            fields=[
+                Field("statement", "Statement", required=True),
+                Field("status", "Status", "select",
+                      ["open", "supported", "refuted", "revised", "abandoned"]),
+                Field("rationale", "Rationale / prior evidence", "textarea"),
+            ],
+        ),
+        Entity(
+            key="datasets", singular="Dataset", plural="Datasets & data access",
+            title_field="name", sort=_ranked("access_status", ["data received", "approved", "submitted", "applying", "identified"]),
+            blurb="Databases you use or need, and where each access application and ethics approval stands.",
+            fields=[
+                Field("name", "Name", required=True),
+                Field("custodian", "Custodian / provider"),
+                Field("access_status", "Access", "select",
+                      ["identified", "applying", "submitted", "approved", "data received", "expired", "declined"]),
+                Field("application_date", "Application submitted", "date"),
+                Field("access_expires", "Access expires", "date"),
+                Field("ethics", "Ethics approval (REB/IRB #)"),
+                Field("ethics_expires", "Ethics expires", "date"),
+                Field("location", "Where the data lives",
+                      help="A path, server or research environment, not the data itself. Many data-use "
+                           "agreements forbid copying data to cloud storage such as Dropbox."),
+                Field("documentation", "Documentation / data dictionary", "url"),
+                Field("variables", "Key variables & linkage", "textarea"),
+                Field("notes", "Notes", "textarea"),
+            ],
+        ),
+        Entity(
+            key="analyses", singular="Analysis", plural="Analyses & results",
+            title_field="title", sort=_dated_newest_first("date"),
+            blurb="Each analysis: the cohort, the model, where the code is, and what the result means for a hypothesis.",
             fields=[
                 Field("title", "Title", required=True),
                 Field("hypothesis_id", "Tests hypothesis", "ref", ref="hypotheses"),
+                Field("dataset_id", "Dataset", "ref", ref="datasets"),
                 Field("date", "Date", "date"),
-                Field("method", "Method / setup", "textarea"),
+                Field("status", "Status", "select", ["planned", "in progress", "done"]),
+                Field("outcome", "Outcome", "select", ["pending", "supports", "refutes", "inconclusive"]),
+                Field("code", "Code / output location"),
+                Field("cohort", "Cohort & inclusion criteria", "textarea"),
+                Field("method", "Exposures, outcomes & model", "textarea"),
                 Field("result", "Result", "textarea"),
-                Field("outcome", "Outcome", "select",
-                      ["pending", "supports", "refutes", "inconclusive"]),
             ],
         ),
         Entity(
             key="papers", singular="Paper", plural="Papers of interest",
-            title_field="title",
-            order_by="CASE relevance WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, created_at DESC",
+            title_field="title", sort=_ranked("relevance", ["high", "medium", "low"]),
             blurb="Reading list, with notes on why each paper matters here.",
             fields=[
                 Field("title", "Title", required=True),
-                Field("authors", "Authors"),
+                Field("authors", "Authors", help="Separate authors with semicolons"),
                 Field("year", "Year"),
-                Field("venue", "Venue / journal"),
-                Field("doi", "DOI", help="e.g. 10.1145/3292500.3330701"),
+                Field("venue", "Journal / venue"),
+                Field("doi", "DOI", help="e.g. 10.1093/aje/kwab123"),
                 Field("url", "Link", "url"),
                 Field("status", "Reading status", "select", ["to read", "reading", "read", "cited"]),
                 Field("relevance", "Relevance", "select", ["medium", "high", "low"]),
@@ -86,7 +147,7 @@ ENTITIES = {
         ),
         Entity(
             key="collaborators", singular="Collaborator", plural="Collaborators",
-            title_field="name", order_by="name COLLATE NOCASE",
+            title_field="name", sort=lambda items: sorted(items, key=lambda i: i.get("name", "").lower()),
             blurb="People involved in, or worth approaching about, this project.",
             fields=[
                 Field("name", "Name", required=True),
@@ -100,35 +161,23 @@ ENTITIES = {
         ),
         Entity(
             key="discussions", singular="Discussion", plural="Discussions",
-            title_field="summary", order_by="date DESC, created_at DESC",
+            title_field="topic", sort=_dated_newest_first("date"),
             blurb="Meetings, calls and email threads, with follow-ups.",
             fields=[
+                Field("topic", "Topic", required=True),
                 Field("date", "Date", "date", required=True),
                 Field("collaborator_id", "With", "ref", ref="collaborators"),
-                Field("summary", "What was discussed", "textarea", required=True),
+                Field("summary", "What was discussed", "textarea"),
                 Field("follow_ups", "Follow-ups", "textarea"),
             ],
         ),
         Entity(
-            key="actions", singular="Next action", plural="Next actions & open questions",
-            title_field="text",
-            order_by="done, CASE WHEN due_date = '' THEN 1 ELSE 0 END, due_date, created_at",
-            blurb="What to do next, and questions still unanswered.",
-            fields=[
-                Field("text", "Description", required=True),
-                Field("kind", "Kind", "select", ["task", "question"]),
-                Field("due_date", "Due", "date"),
-                Field("done", "Done / answered", "checkbox"),
-            ],
-        ),
-        Entity(
             key="opportunities", singular="Venue or grant", plural="Venues & funding",
-            title_field="name",
-            order_by="CASE WHEN deadline = '' THEN 1 ELSE 0 END, deadline",
-            blurb="Target conferences, journals and funding calls, with deadlines.",
+            title_field="name", sort=_soonest_first("deadline"),
+            blurb="Target journals, conferences and funding calls, with deadlines.",
             fields=[
                 Field("name", "Name", required=True),
-                Field("kind", "Kind", "select", ["venue", "grant"]),
+                Field("kind", "Kind", "select", ["journal", "conference", "grant"]),
                 Field("deadline", "Deadline", "date"),
                 Field("url", "Link", "url"),
                 Field("status", "Status", "select",
@@ -139,8 +188,22 @@ ENTITIES = {
     ]
 }
 
-# Order sections appear on the project page.
-SECTION_ORDER = [
-    "actions", "hypotheses", "experiments", "papers",
-    "collaborators", "discussions", "opportunities",
-]
+SECTION_ORDER = list(ENTITIES)
+
+# Not a page section: one file per timeline entry, so collaborators never edit the same file.
+TIMELINE = Entity(
+    key="timeline", singular="Timeline entry", plural="Timeline", title_field="text",
+    sort=_dated_newest_first("date"),
+    fields=[
+        Field("date", "Date", "date"),
+        Field("kind", "Kind", "select", ["work", "milestone", "note", "change", "discussion", "analysis"]),
+        Field("by", "By"),
+        Field("hours", "Hours", "number"),
+        Field("auto", "Automatic", "checkbox"),
+        Field("text", "Text", "textarea"),
+    ],
+)
+
+# Fields whose changes get an automatic timeline entry.
+STATUS_FIELDS = ("status", "outcome", "done", "access_status")
+MILESTONE_VALUES = {"supported", "refuted", "supports", "refutes", "accepted", "approved", "data received"}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Settings · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>{{ 'Welcome to Research Tracker' if first_run else 'Settings' }}</h1>
+  {% if first_run %}
+  <p>Your projects are saved as ordinary files in a folder, ideally inside Dropbox so they sync
+    between your computers and can be shared one project at a time.</p>
+  {% endif %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Your name <span class="muted small">recorded on timeline entries, so collaborators see who did what</span>
+      <input name="name" value="{{ current['name'] }}" required autofocus></label>
+    <label>Project folders <span class="muted small">one per line; new projects go in the first one</span>
+      <textarea name="roots" rows="3" required>{{ current['roots']|join('\n') if current['roots'] else suggestion }}</textarea></label>
+    <p class="muted small">
+      {% if dropboxes %}Dropbox found at: {% for d in dropboxes %}<code>{{ d }}</code>{{ ', ' if not loop.last }}{% endfor %}.{% else %}
+      Dropbox wasn't found on this computer. Install the Dropbox desktop app, or enter any folder.{% endif %}
+      When someone shares a project folder with you, it appears in Dropbox, usually at the top level.
+      Either move it into your first folder, or add the folder that contains it as another line here.
+    </p>
+    <button class="btn primary">Save</button>
+  </form>
+</section>
+{% endblock %}

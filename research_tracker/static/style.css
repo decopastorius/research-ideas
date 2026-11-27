@@ -134,3 +134,12 @@ button.link { background: none; border: 0; color: var(--accent); cursor: pointer
   .search { order: 3; flex-basis: 100%; }
   .search input { max-width: none; }
 }
+
+.flash.warn { background: transparent; border-color: var(--danger); }
+.flash ul { margin: .4rem 0 0; }
+code { font-size: .85em; overflow-wrap: anywhere; }
+.toc .folder { margin: .8rem .5rem 0; }
+.import { margin: 0 0 .6rem; }
+.import summary { cursor: pointer; color: var(--accent); }
+.import p { margin: .4rem 0; }
+.import input[type=file] { flex: 1; min-width: 200px; }

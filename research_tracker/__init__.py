@@ -1,36 +1,39 @@
 import os
 import secrets
 
-from flask import Flask, abort, request, session
+from flask import Flask, abort, g, redirect, request, session, url_for
 
-from . import db
+from . import settings as settings_mod
+from .store import Store
 
 
 def create_app(test_config=None):
-    app = Flask(__name__, instance_relative_config=True)
+    app = Flask(__name__)
+    app.jinja_env.add_extension("jinja2.ext.do")
     app.config.from_mapping(
-        SECRET_KEY=os.environ.get("RESEARCH_TRACKER_SECRET_KEY", "dev-only-change-me"),
-        DATABASE=os.environ.get(
-            "RESEARCH_TRACKER_DB", os.path.join(app.instance_path, "research.sqlite")
-        ),
-        # Set to "0" to stop new sign-ups once your collaborators have accounts.
-        ALLOW_REGISTRATION=os.environ.get("RESEARCH_TRACKER_ALLOW_REGISTRATION", "1") == "1",
+        # The app only runs on your own computer, so a fresh key each start is fine.
+        SECRET_KEY=secrets.token_hex(32),
+        SETTINGS_PATH=os.environ.get("RESEARCH_TRACKER_SETTINGS", settings_mod.DEFAULT_PATH),
+        MAX_CONTENT_LENGTH=20 * 1024 * 1024,  # RIS uploads
     )
     if test_config:
         app.config.update(test_config)
 
-    os.makedirs(app.instance_path, exist_ok=True)
-    db.init_app(app)
-    with app.app_context():
-        db.init_db()
-
-    # Minimal CSRF protection: every POST must echo the per-session token.
     @app.before_request
-    def check_csrf():
-        if request.method == "POST" and not app.config.get("TESTING_SKIP_CSRF"):
+    def guard():
+        # Only answer to this computer: blocks other machines and DNS-rebinding tricks.
+        host = (request.host or "").rsplit(":", 1)[0].strip("[]")
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            abort(403)
+        # Stop other websites from submitting forms to this app.
+        if request.method == "POST":
             token = session.get("csrf_token")
             if not token or request.form.get("csrf_token") != token:
-                abort(400, "Invalid or missing CSRF token; reload the page and try again.")
+                abort(400, "Your session expired (the app was probably restarted). Go back, reload the page and try again.")
+        g.settings = settings_mod.load(app.config["SETTINGS_PATH"])
+        g.store = Store(g.settings["roots"], g.settings["name"])
+        if (not g.settings["roots"] or not g.settings["name"]) and request.endpoint not in ("views.settings", "static"):
+            return redirect(url_for("views.settings"))
 
     @app.context_processor
     def inject_csrf():
@@ -43,7 +46,11 @@ def create_app(test_config=None):
         text = (text or "").strip().replace("\n", " ")
         return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
-    from . import auth, views
-    app.register_blueprint(auth.bp)
+    @app.errorhandler(PermissionError)
+    def read_only(_exc):
+        return ("Dropbox wouldn't let Research Tracker save this change. You probably have view-only "
+                "access to this project's folder.", 403)
+
+    from . import views
     app.register_blueprint(views.bp)
     return app

@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="crumbs"><a href="{{ url_for('views.project', pid=project['id']) }}">{{ project['title'] }}</a></p>
+    <p class="crumbs"><a href="{{ url_for('views.project', key=project['key']) }}">{{ project['title'] }}</a></p>
     <h1>Timeline</h1>
     <p class="muted">{% if total_hours %}{{ '%g'|format(total_hours) }} hours logged · {% endif %}
       {% if show_auto %}<a href="?auto=0">Show only logged work</a>{% else %}<a href="?auto=1">Show automatic changes too</a>{% endif %}</p>
@@ -12,7 +12,7 @@
 
 {% if can_edit %}
 <section class="card">
-  <form method="post" action="{{ url_for('views.log_work', pid=project['id']) }}" class="logform">
+  <form method="post" action="{{ url_for('views.log_work', key=project['key']) }}" class="logform">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input name="text" placeholder="What did you work on?" required aria-label="Work done">
     <input type="date" name="date" value="{{ today }}" aria-label="Date">

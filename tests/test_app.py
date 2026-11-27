@@ -1,13 +1,21 @@
+import io
+import json
+import os
 import re
 
 import pytest
 
-from research_tracker import create_app
+from research_tracker import create_app, ris
+from research_tracker.store import parse_doc, render_doc
+from research_tracker.entities import ENTITIES
 
 
-@pytest.fixture
-def app(tmp_path):
-    return create_app({"TESTING": True, "DATABASE": str(tmp_path / "t.sqlite"), "SECRET_KEY": "test"})
+def make_app(tmp_path, name="Alice", roots=None):
+    settings = tmp_path / f"settings-{name}.json"
+    root = tmp_path / "Dropbox" / "Research Projects"
+    root.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"name": name, "roots": roots or [str(root)]}))
+    return create_app({"TESTING": True, "SETTINGS_PATH": str(settings)}), root
 
 
 class Client:
@@ -15,174 +23,263 @@ class Client:
 
     def __init__(self, app):
         self.c = app.test_client()
-
-    def token(self):
         with self.c.session_transaction() as s:
-            if "csrf_token" not in s:
-                s["csrf_token"] = "tok"
-            return s["csrf_token"]
+            s["csrf_token"] = "tok"
 
     def get(self, *a, **kw):
         return self.c.get(*a, **kw)
 
+    def text(self, url):
+        return self.c.get(url).get_data(as_text=True)
+
     def post(self, url, data=None, **kw):
         data = dict(data or {})
-        data.setdefault("csrf_token", self.token())
+        data.setdefault("csrf_token", "tok")
         return self.c.post(url, data=data, **kw)
-
-    def signup(self, email, name="Test", password="password123"):
-        self.post("/auth/register", {"email": email, "name": name, "password": password})
-        r = self.post("/auth/login", {"email": email, "password": password})
-        assert r.status_code == 302
-        return self
 
     def new_project(self, title="Idea", **extra):
         r = self.post("/projects/new", {"title": title, **extra})
-        return int(re.search(r"/p/(\d+)", r.headers["Location"]).group(1))
+        return re.search(r"/p/([^/#?]+)", r.headers["Location"]).group(1)
 
 
 @pytest.fixture
-def alice(app):
-    return Client(app).signup("alice@example.com", "Alice")
+def env(tmp_path):
+    app, root = make_app(tmp_path)
+    return Client(app), root
 
 
-@pytest.fixture
-def bob(app):
-    return Client(app).signup("bob@example.com", "Bob")
+def ids(root, key, section):
+    folder = root / key / section
+    return sorted(p.name[:20] for p in folder.glob("*.md")) if folder.exists() else []
 
 
-def test_requires_login(app):
-    r = app.test_client().get("/")
-    assert r.status_code == 302 and "/auth/login" in r.headers["Location"]
+def test_first_run_redirects_to_settings(tmp_path):
+    app = create_app({"TESTING": True, "SETTINGS_PATH": str(tmp_path / "none.json")})
+    c = Client(app)
+    assert "/settings" in c.get("/").headers["Location"]
+    target = tmp_path / "Projects"
+    r = c.post("/settings", {"name": "Andre", "roots": str(target)})
+    assert r.status_code == 302 and target.is_dir()
+    assert c.get("/").status_code == 200
 
 
-def test_csrf_enforced(alice):
-    r = alice.c.post("/projects/new", data={"title": "x"})
-    assert r.status_code == 400
+def test_csrf_and_host_checks(env):
+    c, _ = env
+    assert c.c.post("/projects/new", data={"title": "x"}).status_code == 400
+    assert c.get("/", headers={"Host": "evil.example"}).status_code == 403
 
 
-def test_project_lifecycle_and_sections(alice):
-    pid = alice.new_project("Sparse attention", summary="Can we prune?", tags="ml, efficiency")
-    page = alice.get(f"/p/{pid}").get_data(as_text=True)
-    assert "Sparse attention" in page and "efficiency" in page
+def test_project_folder_and_files(env):
+    c, root = env
+    key = c.new_project("Statin use & dementia risk", summary="Registry cohort.", tags="pharmacoepi, ageing")
+    assert key == "statin-use-dementia-risk"
+    text = (root / key / "project.md").read_text()
+    assert "title: Statin use & dementia risk" in text and "## Summary\nRegistry cohort." in text
+    page = c.text(f"/p/{key}")
+    assert "Statin use &amp; dementia risk" in page and "pharmacoepi" in page
+    # Same title again gets its own folder.
+    assert c.new_project("Statin use & dementia risk") == "statin-use-dementia-risk-2"
 
-    alice.post(f"/p/{pid}/hypotheses/new", {"statement": "Pruning 50% keeps accuracy", "status": "open"})
-    alice.post(f"/p/{pid}/experiments/new", {"title": "Run on GLUE", "hypothesis_id": "1", "outcome": "supports"})
-    alice.post(f"/p/{pid}/papers/new", {"title": "Attention Is All You Need", "authors": "Vaswani; Shazeer",
-                                         "year": "2017", "doi": "10.48550/arXiv.1706.03762"})
-    alice.post(f"/p/{pid}/collaborators/new", {"name": "Dr. Lee", "affiliation": "MIT"})
-    alice.post(f"/p/{pid}/discussions/new", {"date": "2026-11-20", "collaborator_id": "1",
-                                              "summary": "Lee keen on co-authoring"})
-    alice.post(f"/p/{pid}/actions/new", {"text": "Email Lee the draft", "due_date": "2026-12-01"})
-    alice.post(f"/p/{pid}/opportunities/new", {"name": "NeurIPS", "kind": "venue", "deadline": "2099-01-01"})
 
-    page = alice.get(f"/p/{pid}").get_data(as_text=True)
-    for s in ["Pruning 50%", "Run on GLUE", "Tests hypothesis: Pruning", "Attention Is All You Need",
-              "Dr. Lee", "With: Dr. Lee", "Email Lee the draft", "NeurIPS"]:
+def test_sections_round_trip(env):
+    c, root = env
+    key = c.new_project("Proj")
+    c.post(f"/p/{key}/hypotheses/new", {"statement": "Statins lower dementia risk", "rationale": "Line 1\n## not a heading\nLine 3"})
+    hid = ids(root, key, "hypotheses")[0]
+    c.post(f"/p/{key}/datasets/new", {"name": "CPRD GOLD", "custodian": "MHRA", "access_status": "approved",
+                                      "access_expires": "2027-03-31", "variables": "prescriptions, diagnoses"})
+    did = ids(root, key, "datasets")[0]
+    c.post(f"/p/{key}/analyses/new", {"title": "Cox model, 10y follow-up", "hypothesis_id": hid, "dataset_id": did,
+                                      "outcome": "supports", "result": "HR 0.82 (0.75-0.90)"})
+    c.post(f"/p/{key}/collaborators/new", {"name": "Dr. Lee"})
+    cid = ids(root, key, "collaborators")[0]
+    c.post(f"/p/{key}/discussions/new", {"topic": "Kickoff", "date": "2026-11-20", "collaborator_id": cid,
+                                         "summary": "Agreed on exposure definition"})
+    c.post(f"/p/{key}/actions/new", {"text": "Submit protocol to ISAC", "due_date": "2026-12-01"})
+    c.post(f"/p/{key}/opportunities/new", {"name": "Am J Epidemiol", "kind": "journal"})
+
+    page = c.text(f"/p/{key}")
+    for s in ["Statins lower dementia risk", "## not a heading", "CPRD GOLD", "Access expires: 2027-03-31",
+              "Cox model", "Tests hypothesis: Statins lower", "Dataset: CPRD GOLD", "HR 0.82",
+              "With: Dr. Lee", "Submit protocol", "Am J Epidemiol"]:
         assert s in page, s
 
-    # Marking a hypothesis supported is recorded on the timeline as a milestone.
-    alice.post(f"/p/{pid}/hypotheses/1/edit", {"statement": "Pruning 50% keeps accuracy", "status": "supported"})
-    tl = alice.get(f"/p/{pid}/timeline").get_data(as_text=True)
-    assert "Hypothesis marked supported" in tl
-    assert "2026-11-20" in tl  # discussion logged on its own date
+    # Files are readable Markdown with front matter.
+    f = next((root / key / "analyses").glob("*.md")).read_text()
+    assert f.startswith("---\nid: ") and "outcome: supports" in f and "## Result\nHR 0.82" in f
 
-    # Toggle action done.
-    alice.post(f"/p/{pid}/actions/1/toggle")
-    assert "Task done" in alice.get(f"/p/{pid}/timeline").get_data(as_text=True)
+    # Status change → milestone on the timeline.
+    c.post(f"/p/{key}/hypotheses/{hid}/edit", {"statement": "Statins lower dementia risk", "status": "supported",
+                                                "rationale": "Line 1"})
+    tl = c.text(f"/p/{key}/timeline")
+    assert "Hypothesis marked supported" in tl and "2026-11-20" in tl and "· Alice" in tl
 
-
-def test_manual_log_and_hours(alice):
-    pid = alice.new_project()
-    alice.post(f"/p/{pid}/log", {"text": "Wrote related work", "date": "2026-11-01", "hours": "2.5"})
-    alice.post(f"/p/{pid}/log", {"text": "Bad date", "date": "nope"})
-    tl = alice.get(f"/p/{pid}/timeline").get_data(as_text=True)
-    assert "Wrote related work" in tl and "2.5 hours logged" in tl and "Bad date" not in tl
-    manual_only = alice.get(f"/p/{pid}/timeline?auto=0").get_data(as_text=True)
-    assert "Project created" not in manual_only
+    aid = ids(root, key, "actions")[0]
+    c.post(f"/p/{key}/actions/{aid}/toggle")
+    assert "Task done: Submit protocol" in c.text(f"/p/{key}/timeline")
+    assert "done: yes" in next((root / key / "actions").glob("*.md")).read_text()
 
 
-def test_validation(alice):
-    pid = alice.new_project()
-    r = alice.post(f"/p/{pid}/hypotheses/new", {"statement": ""})
+def test_hand_edited_file_is_picked_up(env):
+    c, root = env
+    key = c.new_project("Proj")
+    c.post(f"/p/{key}/papers/new", {"title": "Original"})
+    path = next((root / key / "papers").glob("*.md"))
+    path.write_text(path.read_text().replace("title: Original", "title: Edited in a text editor")
+                    + "\n## Notes\nAdded by hand.\n")
+    page = c.text(f"/p/{key}")
+    assert "Edited in a text editor" in page and "Added by hand." in page
+
+
+def test_conflicted_copies_flagged_not_loaded(env):
+    c, root = env
+    key = c.new_project("Proj")
+    c.post(f"/p/{key}/papers/new", {"title": "Paper A"})
+    path = next((root / key / "papers").glob("*.md"))
+    dup = path.with_name(path.stem + " (Bob Smith's conflicted copy 2026-11-27).md")
+    dup.write_text(path.read_text().replace("Paper A", "Paper A (Bob's version)"))
+    page = c.text(f"/p/{key}")
+    assert "conflicting edits" in page and "conflicted copy" in page
+    assert "Bob's version" not in page.split("conflicting edits")[1].split("</ul>")[1]
+
+
+def test_manual_log_and_hours(env):
+    c, _ = env
+    key = c.new_project()
+    c.post(f"/p/{key}/log", {"text": "Cleaned linkage file", "date": "2026-11-01", "hours": "2.5"})
+    c.post(f"/p/{key}/log", {"text": "Bad date", "date": "nope"})
+    tl = c.text(f"/p/{key}/timeline")
+    assert "Cleaned linkage file" in tl and "2.5 hours logged" in tl and "Bad date" not in tl
+    assert "Project created" not in c.text(f"/p/{key}/timeline?auto=0")
+
+
+def test_validation_and_path_safety(env):
+    c, _ = env
+    key = c.new_project()
+    r = c.post(f"/p/{key}/hypotheses/new", {"statement": ""})
     assert r.status_code == 200 and "Statement is required" in r.get_data(as_text=True)
-    alice.post(f"/p/{pid}/papers/new", {"title": "X", "url": "javascript:alert(1)", "status": "bogus"})
-    page = alice.get(f"/p/{pid}").get_data(as_text=True)
-    assert 'href="javascript:' not in page
+    c.post(f"/p/{key}/papers/new", {"title": "X", "url": "javascript:alert(1)"})
+    assert 'href="javascript:' not in c.text(f"/p/{key}")
+    assert c.get("/p/..").status_code == 404
+    assert c.get(f"/p/{key}/nonsense/new").status_code == 404
+    # A ref to an item that doesn't exist is dropped.
+    c.post(f"/p/{key}/analyses/new", {"title": "A", "hypothesis_id": "../../etc"})
+    assert "Tests hypothesis" not in c.text(f"/p/{key}")
 
 
-def test_sharing_and_permissions(app, alice, bob):
-    pid = alice.new_project("Secret idea")
-    # Bob cannot see it, and gets a 404 rather than a 403 (no probing).
-    assert bob.get(f"/p/{pid}").status_code == 404
-    assert "Secret idea" not in bob.get("/").get_data(as_text=True)
-    assert "Secret idea" not in bob.get("/search?q=Secret").get_data(as_text=True)
-
-    alice.post(f"/p/{pid}/members", {"op": "add", "email": "bob@example.com", "role": "viewer"})
-    assert bob.get(f"/p/{pid}").status_code == 200
-    assert bob.post(f"/p/{pid}/hypotheses/new", {"statement": "x"}).status_code == 403
-    assert bob.post(f"/p/{pid}/members", {"op": "add", "email": "bob@example.com", "role": "owner"}).status_code == 403
-
-    alice.post(f"/p/{pid}/members", {"op": "role", "user_id": "2", "role": "editor"})
-    assert bob.post(f"/p/{pid}/hypotheses/new", {"statement": "Bob's idea"}).status_code == 302
-    assert bob.post(f"/p/{pid}/delete", {"confirm_title": "Secret idea"}).status_code == 403
-
-    # Last owner cannot be demoted or removed.
-    alice.post(f"/p/{pid}/members", {"op": "remove", "user_id": "1"})
-    assert alice.get(f"/p/{pid}").status_code == 200
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores file permissions")
+def test_read_only_project(env):
+    c, root = env
+    key = c.new_project("Shared view-only")
+    os.chmod(root / key / "project.md", 0o444)
+    try:
+        page = c.text(f"/p/{key}")
+        assert "view-only access" in page
+        assert c.post(f"/p/{key}/hypotheses/new", {"statement": "x"}).status_code == 403
+    finally:
+        os.chmod(root / key / "project.md", 0o644)
 
 
-def test_cross_project_ids_rejected(alice):
-    p1 = alice.new_project("One")
-    p2 = alice.new_project("Two")
-    alice.post(f"/p/{p1}/hypotheses/new", {"statement": "H in one"})
-    # Can't edit project one's item through project two's URL.
-    assert alice.get(f"/p/{p2}/hypotheses/1/edit").status_code == 404
-    # Can't link an experiment in project two to project one's hypothesis.
-    alice.post(f"/p/{p2}/experiments/new", {"title": "E", "hypothesis_id": "1"})
-    assert "Tests hypothesis" not in alice.get(f"/p/{p2}").get_data(as_text=True)
+def test_two_collaborators_share_a_folder(tmp_path):
+    shared = tmp_path / "Dropbox" / "Research Projects"
+    alice_app, _ = make_app(tmp_path, "Alice", [str(shared)])
+    bob_app, _ = make_app(tmp_path, "Bob", [str(shared)])
+    alice, bob = Client(alice_app), Client(bob_app)
+    key = alice.new_project("Joint project")
+    bob.post(f"/p/{key}/papers/new", {"title": "Bob's paper"})
+    page = alice.text(f"/p/{key}")
+    assert "Bob&#39;s paper" in page
+    assert "· Bob" in alice.text(f"/p/{key}/timeline")
 
 
-def test_dashboard_pipeline_deadlines_actions(alice):
-    pid = alice.new_project("Pipeline idea", status="writing")
-    alice.post(f"/p/{pid}/opportunities/new", {"name": "ICML 2027", "deadline": "2026-12-15"})
-    alice.post(f"/p/{pid}/actions/new", {"text": "Find a statistician", "kind": "question"})
-    page = alice.get("/").get_data(as_text=True)
+def test_multiple_roots(tmp_path):
+    a, b = tmp_path / "Research", tmp_path / "Dropbox"
+    for d in (a, b):
+        d.mkdir()
+    (b / "shared-proj").mkdir()
+    (b / "shared-proj" / "project.md").write_text("---\ntitle: Shared with me\nstatus: active\n---\n")
+    (b / "Photos").mkdir()  # ordinary folders are ignored
+    app, _ = make_app(tmp_path, roots=[str(a), str(b)])
+    c = Client(app)
+    page = c.text("/")
+    assert "Shared with me" in page and "Photos" not in page
+    assert c.new_project("Mine") and (a / "mine").is_dir()
+
+
+def test_dashboard_deadlines_and_actions(env):
+    c, root = env
+    key = c.new_project("Pipeline idea", status="writing")
+    c.post(f"/p/{key}/opportunities/new", {"name": "CIHR Project Grant", "kind": "grant", "deadline": "2099-01-01"})
+    from datetime import date, timedelta
+    soon = (date.today() + timedelta(days=20)).isoformat()
+    c.post(f"/p/{key}/opportunities/new", {"name": "Epidemiology journal", "deadline": soon})
+    c.post(f"/p/{key}/datasets/new", {"name": "ICES", "access_status": "approved", "access_expires": soon})
+    c.post(f"/p/{key}/actions/new", {"text": "Find a statistician", "kind": "question"})
+    page = c.text("/")
     assert "Pipeline idea" in page and "Find a statistician" in page
-    alice.post(f"/p/{pid}/status", {"status": "submitted", "back": "https://evil.example/"})
-    tl = alice.get(f"/p/{pid}/timeline").get_data(as_text=True)
-    assert "writing → submitted" in tl
+    assert "Epidemiology journal" in page and "ICES: data access expires" in page
+    deadlines = page.split("Upcoming deadlines")[1].split("Next actions")[0]
+    assert "CIHR Project Grant" not in deadlines  # beyond 90 days
+    c.post(f"/p/{key}/status", {"status": "submitted", "back": "//evil.example/"})
+    assert "writing → submitted" in c.text(f"/p/{key}/timeline")
 
 
-def test_open_redirect_blocked(alice):
-    pid = alice.new_project()
-    r = alice.post(f"/p/{pid}/status", {"status": "active", "back": "//evil.example/"})
-    assert "evil" not in r.headers["Location"]
-    r = alice.post("/auth/login?next=//evil.example", {"email": "alice@example.com", "password": "password123"})
-    assert "evil" not in r.headers["Location"]
+RIS_SAMPLE = """TY  - JOUR\r
+AU  - Smith, John\r
+AU  - Doe, Jane\r
+TI  - Statin use and incident dementia:\r
+  a population-based cohort study\r
+T2  - American Journal of Epidemiology\r
+PY  - 2021//\r
+DO  - https://doi.org/10.1093/aje/kwab001\r
+UR  - https://example.org/paper\r
+N1  - Key reference\r
+ER  - \r
+\r
+TY  - CHAP\r
+A1  - Brown, A.\r
+T1  - Methods for registry data\r
+Y1  - 2019\r
+ER  - \r
+"""
 
 
-def test_exports(alice):
-    pid = alice.new_project("Export me")
-    alice.post(f"/p/{pid}/papers/new", {"title": "Deep Residual Learning", "authors": "He; Zhang", "year": "2016"})
-    alice.post(f"/p/{pid}/hypotheses/new", {"statement": "Residuals help"})
-    bib = alice.get(f"/p/{pid}/papers.bib").get_data(as_text=True)
-    assert "@article{he2016deep," in bib and "author = {He and Zhang}" in bib
-    md = alice.get(f"/p/{pid}/export.md").get_data(as_text=True)
+def test_ris_parse_and_export():
+    papers = ris.parse(RIS_SAMPLE)
+    assert len(papers) == 2
+    p = papers[0]
+    assert p["title"] == "Statin use and incident dementia: a population-based cohort study"
+    assert p["authors"] == "Smith, John; Doe, Jane" and p["year"] == "2021"
+    assert p["doi"] == "10.1093/aje/kwab001" and p["venue"] == "American Journal of Epidemiology"
+    out = ris.export(papers)
+    assert "AU  - Smith, John\r\nAU  - Doe, Jane" in out and out.count("ER  - ") == 2
+    assert ris.parse(out)[0]["title"] == p["title"]
+
+
+def test_ris_import_and_export_routes(env):
+    c, root = env
+    key = c.new_project("Refs")
+    data = {"file": (io.BytesIO(RIS_SAMPLE.encode("cp1252")), "endnote.txt")}
+    r = c.post(f"/p/{key}/papers/import", data, content_type="multipart/form-data", follow_redirects=True)
+    assert "Imported 2 papers" in r.get_data(as_text=True)
+    data = {"file": (io.BytesIO(RIS_SAMPLE.encode()), "endnote.ris")}
+    r = c.post(f"/p/{key}/papers/import", data, content_type="multipart/form-data", follow_redirects=True)
+    assert "Imported 0 papers; skipped 2" in r.get_data(as_text=True)
+    out = c.text(f"/p/{key}/papers.ris")
+    assert "TI  - Methods for registry data" in out
+
+
+def test_markdown_export(env):
+    c, _ = env
+    key = c.new_project("Export me")
+    c.post(f"/p/{key}/hypotheses/new", {"statement": "Residuals help"})
+    md = c.text(f"/p/{key}/export.md")
     assert md.startswith("# Export me") and "## Hypotheses" in md and "Residuals help" in md
 
 
-def test_delete_project_requires_confirmation(alice):
-    pid = alice.new_project("Doomed")
-    alice.post(f"/p/{pid}/delete", {"confirm_title": "wrong"})
-    assert alice.get(f"/p/{pid}").status_code == 200
-    alice.post(f"/p/{pid}/delete", {"confirm_title": "Doomed"})
-    assert alice.get(f"/p/{pid}").status_code == 404
-
-
-def test_registration_can_be_closed(tmp_path):
-    app = create_app({"TESTING": True, "DATABASE": str(tmp_path / "c.sqlite"), "ALLOW_REGISTRATION": False})
-    c = Client(app)
-    c.post("/auth/register", {"email": "x@example.com", "name": "X", "password": "password123"})
-    r = c.post("/auth/login", {"email": "x@example.com", "password": "password123"})
-    assert r.status_code == 200  # login failed: no account was created
+def test_doc_format_round_trip():
+    ent = ENTITIES["papers"]
+    meta = {"id": "x", "title": "T: with colon"}
+    text = render_doc(meta, ent.body_fields(), {"notes": "multi\nline"})
+    m, s = parse_doc(text, ent.body_fields())
+    assert m["title"] == "T: with colon" and s["notes"] == "multi\nline"

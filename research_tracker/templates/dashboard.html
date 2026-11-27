@@ -22,14 +22,15 @@
   <div class="column">
     <h3><span class="stage stage-{{ s }}">{{ s }}</span> <span class="muted">{{ pipeline[s]|length }}</span></h3>
     {% for p in pipeline[s] %}
-    <a class="pcard" href="{{ url_for('views.project', pid=p['id']) }}">
+    <a class="pcard" href="{{ url_for('views.project', key=p['key']) }}">
       <strong>{{ p['title'] }}</strong>
       {% if p['summary'] %}<span class="muted small">{{ p['summary']|short(80) }}</span>{% endif %}
-      <span class="meta small">
-        {% if p['open_hyps'] %}{{ p['open_hyps'] }} open hyp. · {% endif %}
-        {% if p['open_actions'] %}{{ p['open_actions'] }} to do · {% endif %}
-        {{ p['role'] }}
-      </span>
+      {% set bits = [] %}
+      {% if p['open_hyps'] %}{% do bits.append(p['open_hyps'] ~ ' open hyp.') %}{% endif %}
+      {% if p['open_actions'] %}{% do bits.append(p['open_actions'] ~ ' to do') %}{% endif %}
+      {% if not p['writable'] %}{% do bits.append('view only') %}{% endif %}
+      {% if bits or p['conflicts'] %}<span class="meta small">{{ bits|join(' · ') }}
+        {% if p['conflicts'] %}<span class="overdue">⚠ {{ p['conflicts'] }} Dropbox conflict(s)</span>{% endif %}</span>{% endif %}
     </a>
     {% endfor %}
   </div>
@@ -42,11 +43,11 @@
     <h2>Upcoming deadlines <span class="muted small">next 90 days</span></h2>
     {% for d in deadlines %}
     <div class="row">
-      <span class="date">{{ d['deadline'] }}</span>
-      <span><strong>{{ d['name'] }}</strong> <span class="badge">{{ d['kind'] }}</span><br>
-        <a class="muted small" href="{{ url_for('views.project', pid=d['project_id']) }}#opportunities">{{ d['project_title'] }}</a></span>
+      <span class="date {{ 'overdue' if d['date'] < today }}">{{ d['date'] }}</span>
+      <span><strong>{{ d['label'] }}</strong> <span class="badge">{{ d['badge'] }}</span><br>
+        <a class="muted small" href="{{ url_for('views.project', key=d['project']['key']) }}#{{ d['anchor'] }}">{{ d['project']['title'] }}</a></span>
     </div>
-    {% else %}<p class="muted">No deadlines. Add target venues or grants to a project.</p>{% endfor %}
+    {% else %}<p class="muted">No deadlines. Add target journals, grants or dataset access dates to a project.</p>{% endfor %}
   </section>
 
   <section class="card">
@@ -55,7 +56,7 @@
     <div class="row">
       <span class="date {{ 'overdue' if a['due_date'] and a['due_date'] < today }}">{{ a['due_date'] or '—' }}</span>
       <span>{% if a['kind'] == 'question' %}<span class="badge q">?</span> {% endif %}{{ a['text'] }}<br>
-        <a class="muted small" href="{{ url_for('views.project', pid=a['project_id']) }}#actions">{{ a['project_title'] }}</a></span>
+        <a class="muted small" href="{{ url_for('views.project', key=a['project']['key']) }}#actions">{{ a['project']['title'] }}</a></span>
     </div>
     {% else %}<p class="muted">Nothing on your list.</p>{% endfor %}
   </section>
@@ -66,8 +67,8 @@
     <div class="row">
       <span class="date">{{ t['date'] }}</span>
       <span>{{ t['text']|short(100) }}<br>
-        <a class="muted small" href="{{ url_for('views.timeline', pid=t['project_id']) }}">{{ t['project_title'] }}</a>
-        {% if t['user_name'] %}<span class="muted small">· {{ t['user_name'] }}</span>{% endif %}</span>
+        <a class="muted small" href="{{ url_for('views.timeline', key=t['project']['key']) }}">{{ t['project']['title'] }}</a>
+        {% if t['by'] %}<span class="muted small">· {{ t['by'] }}</span>{% endif %}</span>
     </div>
     {% else %}<p class="muted">No activity yet.</p>{% endfor %}
   </section>

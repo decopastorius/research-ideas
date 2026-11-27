@@ -1,85 +1,142 @@
 # Research Tracker
 
-A small self-hosted web app for keeping track of research ideas. Each idea is a
-**project** you can share with specific people.
+A small app for keeping track of research ideas. It runs on your own computer
+and keeps everything as plain files in **Dropbox**, so your projects sync across
+your computers and can be shared one project at a time. There's no server, no
+database and no account to manage.
 
-Each project holds:
+Each research idea is a **project**, and each project holds:
 
 | Section | What it tracks |
 |---|---|
 | **Stage** | seed → exploring → active → writing → submitted → published / parked |
-| **Hypotheses** | Falsifiable claims, marked open / supported / refuted / revised / abandoned |
-| **Experiments & results** | What you tried, the result, and whether it supports or refutes a linked hypothesis |
-| **Papers of interest** | Reading list with status, relevance and notes. Exports to BibTeX |
-| **Collaborators** | People involved or worth approaching, with their status (potential → active) |
-| **Discussions** | Dated notes from meetings and calls, linked to a collaborator, with follow-ups |
 | **Next actions & open questions** | To-dos with due dates, and questions you still need to answer |
-| **Venues & funding** | Target conferences, journals and grants, with deadlines |
-| **Timeline** | Work you log (with optional hours), plus automatic entries for stage changes, results and new items |
+| **Hypotheses** | Falsifiable claims, marked open / supported / refuted / revised / abandoned |
+| **Datasets & data access** | The databases you use or need: custodian, access application status, approval and expiry dates, ethics (REB/IRB) number and expiry, where the data lives, key variables and linkage |
+| **Analyses & results** | Each analysis: hypothesis tested, dataset, cohort definition, model, code location, result, and whether it supports or refutes the hypothesis |
+| **Papers of interest** | Reading list with notes. **Imports from and exports to EndNote** (RIS) |
+| **Collaborators** | People involved or worth approaching, with their status |
+| **Discussions** | Dated notes from meetings and calls, linked to a collaborator, with follow-ups |
+| **Venues & funding** | Target journals, conferences and grants, with deadlines |
+| **Timeline** | Work you log (with optional hours), plus automatic entries for stage changes, results and new items, each marked with who made it |
 
-The **dashboard** shows every idea on a pipeline board by stage, plus upcoming
-deadlines, next actions and recent activity across all your projects. Search
-covers everything you have access to. Each project can also be exported as
-Markdown.
+The **dashboard** shows every idea on a board by stage. It also lists deadlines
+for the next 90 days, including journal or grant deadlines and dataset access
+or ethics approvals about to expire, plus your open actions and recent
+activity. Search covers everything, and any project can be exported as a single
+Markdown summary.
 
-## Sharing
+## Getting started
 
-Each project has its own members:
+1. **Install Python 3** if you don't have it, from <https://www.python.org/downloads/>.
+   On Windows, tick *"Add python.exe to PATH"* during installation.
+2. **Put this folder somewhere convenient.** Inside Dropbox is fine, and it
+   means the app is available on all your computers.
+3. **Double-click the launcher:**
+   - macOS: `Start Research Tracker.command`. The first time, macOS may refuse
+     because the file isn't from the App Store. If so, right-click it, choose
+     **Open**, then **Open** again.
+   - Windows: `Start Research Tracker.bat`
 
-- **owner**: everything, including sharing and deleting
-- **editor**: add and change content
-- **viewer**: read only
+   The first start takes about a minute while it sets itself up. After that it
+   starts in seconds. Your browser opens at <http://127.0.0.1:5151>. Leave the
+   small terminal window open while you use the app, and close it to stop.
+4. **On first start,** enter your name and the folder for your projects. It
+   suggests `Dropbox/Research Projects`.
 
-People need an account before you can add them (Sharing → Add someone). People
-who are not members can't see that a project exists. Members see everything in
-the project, including notes on collaborators, so keep sensitive notes in a
-separate project if needed.
+## How the files are organised
 
-## Running it
+```
+Dropbox/Research Projects/
+  statin-use-and-dementia-risk/          ← one folder per project
+    project.md                           ← title, stage, tags, summary
+    hypotheses/20261127-153012-a1b2-statin-users-have-lower.md
+    datasets/…
+    analyses/…
+    papers/…
+    timeline/…
+```
 
-Requires Python 3.10 or later.
+Every item is a small Markdown file that any text editor can open:
+
+```markdown
+---
+id: 20261127-202012-369e
+title: Primary Cox model, new-user design
+dataset_id: 20261127-202012-ecc3
+status: done
+outcome: supports
+code: P-1123/code/02_cox.R
+---
+
+## Result
+HR 0.84 (95% CI 0.79–0.90)
+```
+
+You can edit these files by hand, and the app picks up the changes. Your data
+isn't locked into this app: it stays readable even without it.
+
+## Sharing a project
+
+Sharing is done in Dropbox, one project folder at a time:
+
+1. In Dropbox, share the project's folder (for example
+   `Research Projects/statin-use-and-dementia-risk`). Choose **Can edit** for
+   collaborators who will add to it, or **Can view** for people who should only
+   read it. The app shows view-only projects as read-only.
+2. Each collaborator who wants to use the app runs their own copy, in the same
+   way as above. When the shared folder appears in their Dropbox, they either
+   move it into their own project folder, or add the folder containing it as an
+   extra line in **Settings**.
+3. People who don't use the app can still open the Markdown files directly.
+
+To stop sharing, remove the person from the folder in Dropbox. To delete a
+project, delete its folder in Dropbox, which can be restored from Dropbox's
+deleted files for a while. To set a project aside, change its stage to *parked*.
+
+**Simultaneous edits.** Every item, and every timeline entry, is a separate
+file. Two people adding things at the same time therefore never touch the same
+file. If two people edit the *same* item at the same moment, Dropbox keeps both
+versions as a "conflicted copy". The app shows a warning on that project listing
+the files, so you can merge them and delete the copy.
+
+**Offline files.** If you use Dropbox's online-only files, right-click your
+`Research Projects` folder and choose **Make available offline**. Otherwise the
+app may have to wait for files to download.
+
+## Working with EndNote
+
+- **EndNote → Research Tracker:** in EndNote, select the references and choose
+  *File › Export*. Set the output style to **RefMan (RIS) Export** and save. In
+  the project's *Papers* section, click **Import from EndNote…** and choose that
+  file. Papers already in the project (same DOI or title) are skipped.
+- **Research Tracker → EndNote:** click **Export to EndNote** in the *Papers*
+  section. In EndNote, choose *File › Import*, pick the file, and set the import
+  option to **Reference Manager (RIS)**.
+
+## A note on data security
+
+Store only *notes about* your datasets in Dropbox, such as where the data
+lives, the variables and the approval numbers. Do not store the data itself.
+Most data-use agreements and ethics approvals for administrative or registry
+data forbid copying it to cloud storage. Keep code and outputs in the approved
+research environment, and record their location in the analysis's *Code /
+output location* field.
+
+## For developers
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/flask --app research_tracker run          # http://127.0.0.1:5000
-```
-
-The database is a single SQLite file at `instance/research.sqlite`. Back it up
-by copying that file.
-
-### Hosting it for collaborators
-
-To share projects with other people, run the app on a server they can reach,
-for example a university VM, a small VPS, or a platform such as Fly.io,
-Render or PythonAnywhere:
-
-```bash
-export RESEARCH_TRACKER_SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
-export RESEARCH_TRACKER_DB=/srv/research/research.sqlite
-.venv/bin/pip install gunicorn
-.venv/bin/gunicorn -w 2 -b 0.0.0.0:8000 "research_tracker:create_app()"
-```
-
-Put it behind HTTPS (for example Caddy or nginx with Let's Encrypt). Once
-everyone has an account, set `RESEARCH_TRACKER_ALLOW_REGISTRATION=0` to close
-sign-ups.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `RESEARCH_TRACKER_SECRET_KEY` | dev key | Signs session cookies. **Set this in production.** |
-| `RESEARCH_TRACKER_DB` | `instance/research.sqlite` | Database path |
-| `RESEARCH_TRACKER_ALLOW_REGISTRATION` | `1` | Set to `0` to disable sign-ups |
-
-## Development
-
-```bash
-.venv/bin/pip install pytest
+.venv/bin/pip install -r requirements.txt pytest
 .venv/bin/python -m pytest
 ```
 
-Every section is defined in `research_tracker/entities.py`. To add a field, add
-a `Field(...)` there and a matching column in `schema.sql`. Forms, listings,
-search and export pick it up automatically. (`schema.sql` uses
-`CREATE TABLE IF NOT EXISTS`, so adding a column to an existing database needs
-an `ALTER TABLE`.)
+- Every section is defined in `research_tracker/entities.py`. To add a field,
+  add a `Field(...)` there. Forms, display, storage, search and export pick it
+  up automatically.
+- `research_tracker/store.py` reads and writes the Markdown files.
+- `research_tracker/ris.py` handles EndNote's RIS format.
+- `run.py` sets up a private environment in `~/.research-tracker/`, outside
+  Dropbox, then starts the app on `127.0.0.1` only. Your settings (name and
+  folders) are stored there too, so each computer can have Dropbox in a
+  different place.
