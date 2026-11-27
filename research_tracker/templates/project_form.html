@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="narrow card">
+  <h1>{{ 'Edit idea' if project else 'New research idea' }}</h1>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Title <input name="title" required value="{{ project['title'] if project else request.form.get('title', '') }}" autofocus></label>
+    <label>Summary <span class="muted small">the core question, why it matters, what success looks like</span>
+      <textarea name="summary" rows="5">{{ project['summary'] if project else request.form.get('summary', '') }}</textarea></label>
+    <label>Stage
+      <select name="status">
+        {% for s in statuses %}<option {{ 'selected' if project and project['status'] == s }}>{{ s }}</option>{% endfor %}
+      </select></label>
+    <label>Tags <span class="muted small">comma separated</span>
+      <input name="tags" value="{{ project['tags'] if project else request.form.get('tags', '') }}"></label>
+    <div class="actions-row">
+      <button class="btn primary">Save</button>
+      <a class="btn" href="{{ url_for('views.project', pid=project['id']) if project else url_for('views.dashboard') }}">Cancel</a>
+    </div>
+  </form>
+</section>
+
+{% if project and project['role'] == 'owner' %}
+<section class="narrow card danger">
+  <h2>Delete this project</h2>
+  <p class="muted">This permanently deletes the project and everything in it, for all members.</p>
+  <form method="post" action="{{ url_for('views.delete_project', pid=project['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Type <strong>{{ project['title'] }}</strong> to confirm <input name="confirm_title"></label>
+    <button class="btn danger">Delete project</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

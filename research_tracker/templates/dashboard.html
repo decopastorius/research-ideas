@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-head">
+  <h1>Your research</h1>
+  {% if all_tags %}
+  <div class="tags">
+    <a class="tag {{ 'on' if not tag }}" href="{{ url_for('views.dashboard') }}">all</a>
+    {% for t in all_tags %}<a class="tag {{ 'on' if t == tag }}" href="{{ url_for('views.dashboard', tag=t) }}">{{ t }}</a>{% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+{% if not projects %}
+<section class="card empty">
+  <h2>{% if tag %}No ideas tagged “{{ tag }}”{% else %}No research ideas yet{% endif %}</h2>
+  <p>Start with a one-line idea; you can add hypotheses, papers and collaborators as it grows.</p>
+  <a class="btn primary" href="{{ url_for('views.new_project') }}">+ New idea</a>
+</section>
+{% else %}
+<section class="pipeline" aria-label="Pipeline">
+  {% for s in statuses %}
+  <div class="column">
+    <h3><span class="stage stage-{{ s }}">{{ s }}</span> <span class="muted">{{ pipeline[s]|length }}</span></h3>
+    {% for p in pipeline[s] %}
+    <a class="pcard" href="{{ url_for('views.project', pid=p['id']) }}">
+      <strong>{{ p['title'] }}</strong>
+      {% if p['summary'] %}<span class="muted small">{{ p['summary']|short(80) }}</span>{% endif %}
+      <span class="meta small">
+        {% if p['open_hyps'] %}{{ p['open_hyps'] }} open hyp. · {% endif %}
+        {% if p['open_actions'] %}{{ p['open_actions'] }} to do · {% endif %}
+        {{ p['role'] }}
+      </span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+<div class="grid3">
+  <section class="card">
+    <h2>Upcoming deadlines <span class="muted small">next 90 days</span></h2>
+    {% for d in deadlines %}
+    <div class="row">
+      <span class="date">{{ d['deadline'] }}</span>
+      <span><strong>{{ d['name'] }}</strong> <span class="badge">{{ d['kind'] }}</span><br>
+        <a class="muted small" href="{{ url_for('views.project', pid=d['project_id']) }}#opportunities">{{ d['project_title'] }}</a></span>
+    </div>
+    {% else %}<p class="muted">No deadlines. Add target venues or grants to a project.</p>{% endfor %}
+  </section>
+
+  <section class="card">
+    <h2>Next actions</h2>
+    {% for a in actions %}
+    <div class="row">
+      <span class="date {{ 'overdue' if a['due_date'] and a['due_date'] < today }}">{{ a['due_date'] or '—' }}</span>
+      <span>{% if a['kind'] == 'question' %}<span class="badge q">?</span> {% endif %}{{ a['text'] }}<br>
+        <a class="muted small" href="{{ url_for('views.project', pid=a['project_id']) }}#actions">{{ a['project_title'] }}</a></span>
+    </div>
+    {% else %}<p class="muted">Nothing on your list.</p>{% endfor %}
+  </section>
+
+  <section class="card">
+    <h2>Recent activity</h2>
+    {% for t in recent %}
+    <div class="row">
+      <span class="date">{{ t['date'] }}</span>
+      <span>{{ t['text']|short(100) }}<br>
+        <a class="muted small" href="{{ url_for('views.timeline', pid=t['project_id']) }}">{{ t['project_title'] }}</a>
+        {% if t['user_name'] %}<span class="muted small">· {{ t['user_name'] }}</span>{% endif %}</span>
+    </div>
+    {% else %}<p class="muted">No activity yet.</p>{% endfor %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}{{ project['title'] }} · Research Tracker{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{ url_for('views.dashboard') }}">All ideas</a></p>
+    <h1>{{ project['title'] }}</h1>
+    <div class="tags">
+      {% if can_edit %}
+      <form method="post" action="{{ url_for('views.set_status', pid=project['id']) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <select name="status" class="stage-select stage-{{ project['status'] }}" onchange="this.form.submit()" aria-label="Stage">
+          {% for s in statuses %}<option {{ 'selected' if s == project['status'] }}>{{ s }}</option>{% endfor %}
+        </select>
+        <noscript><button class="btn small">Set</button></noscript>
+      </form>
+      {% else %}<span class="stage stage-{{ project['status'] }}">{{ project['status'] }}</span>{% endif %}
+      {% for t in project['tags'].split(',') if t.strip() %}<a class="tag" href="{{ url_for('views.dashboard', tag=t.strip().lower()) }}">{{ t.strip() }}</a>{% endfor %}
+      <span class="muted small">you are {{ role }}</span>
+    </div>
+  </div>
+  <nav class="toolbar">
+    {% if can_edit %}<a class="btn" href="{{ url_for('views.edit_project', pid=project['id']) }}">Edit</a>{% endif %}
+    <a class="btn" href="{{ url_for('views.members', pid=project['id']) }}">Sharing</a>
+    <a class="btn" href="{{ url_for('views.timeline', pid=project['id']) }}">Timeline</a>
+    <a class="btn" href="{{ url_for('views.export_markdown', pid=project['id']) }}">Export .md</a>
+  </nav>
+</div>
+
+{% if project['summary'] %}<section class="card summary">{{ project['summary'] }}</section>{% endif %}
+
+<div class="project-layout">
+  <nav class="toc" aria-label="Sections">
+    {% for key in order %}<a href="#{{ key }}">{{ entities[key].plural }} <span class="muted">{{ sections[key]|length }}</span></a>{% endfor %}
+    <a href="#recent">Timeline</a>
+  </nav>
+
+  <div class="sections">
+  {% for key in order %}{% set ent = entities[key] %}
+  <section class="card" id="{{ key }}">
+    <div class="section-head">
+      <div><h2>{{ ent.plural }}</h2><p class="muted small">{{ ent.blurb }}</p></div>
+      <div class="toolbar">
+        {% if key == 'papers' and sections[key] %}<a class="btn small" href="{{ url_for('views.export_bibtex', pid=project['id']) }}">BibTeX</a>{% endif %}
+        {% if can_edit %}<a class="btn small primary" href="{{ url_for('views.new_item', pid=project['id'], key=key) }}">+ Add</a>{% endif %}
+      </div>
+    </div>
+
+    {% for item in sections[key] %}
+    <article class="item {{ 'done' if key == 'actions' and item['done'] }}" id="{{ key }}-{{ item['id'] }}">
+      {% if key == 'actions' %}
+        {% if can_edit %}
+        <form method="post" action="{{ url_for('views.toggle_action', pid=project['id'], iid=item['id']) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="check" aria-label="Toggle done">{{ '✓' if item['done'] else '' }}</button>
+        </form>
+        {% endif %}
+      {% endif %}
+      <div class="item-body">
+        <div class="item-title">
+          {% if key == 'actions' and item['kind'] == 'question' %}<span class="badge q">?</span>{% endif %}
+          {% if key == 'papers' and item['url'] %}<a href="{{ item['url'] }}" target="_blank" rel="noopener">{{ item['title'] }}</a>
+          {% elif key == 'papers' and item['doi'] %}<a href="https://doi.org/{{ item['doi'] }}" target="_blank" rel="noopener">{{ item['title'] }}</a>
+          {% else %}{{ item[ent.title_field] }}{% endif %}
+        </div>
+        <div class="item-meta small">
+          {% for f in ent.fields if f.name != ent.title_field %}
+            {% if f.type == 'select' %}<span class="badge v-{{ item[f.name]|replace(' ', '-') }}">{{ item[f.name] }}</span>
+            {% elif f.type == 'date' and item[f.name] %}<span class="{{ 'overdue' if key in ('actions','opportunities') and item[f.name] < today and not item['done'] }}">{{ f.label }}: {{ item[f.name] }}</span>
+            {% elif f.type == 'ref' and item[f.name] %}<span>{{ f.label }}: {{ refs[f.ref].get(item[f.name], '?')|short(60) }}</span>
+            {% elif f.type in ('text',) and item[f.name] and f.name not in ('doi',) %}<span>{{ item[f.name] }}</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+        {% for f in ent.fields if f.type == 'textarea' and f.name != ent.title_field and item[f.name] %}
+        <div class="item-text small"><span class="label">{{ f.label }}</span> {{ item[f.name] }}</div>
+        {% endfor %}
+        {% if key == 'hypotheses' and can_edit %}<a class="small" href="{{ url_for('views.new_item', pid=project['id'], key='experiments', hypothesis_id=item['id']) }}">+ log an experiment for this</a>{% endif %}
+        {% if key == 'collaborators' and can_edit %}<a class="small" href="{{ url_for('views.new_item', pid=project['id'], key='discussions', collaborator_id=item['id']) }}">+ log a discussion</a>{% endif %}
+      </div>
+      {% if can_edit %}<a class="edit small" href="{{ url_for('views.edit_item', pid=project['id'], key=key, iid=item['id']) }}">Edit</a>{% endif %}
+    </article>
+    {% else %}
+    <p class="muted small">None yet.</p>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+  <section class="card" id="recent">
+    <div class="section-head">
+      <div><h2>Timeline</h2><p class="muted small">Work you log, plus changes recorded automatically.</p></div>
+      <a class="btn small" href="{{ url_for('views.timeline', pid=project['id']) }}">Full timeline</a>
+    </div>
+    {% if can_edit %}
+    <form method="post" action="{{ url_for('views.log_work', pid=project['id']) }}" class="logform">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="back" value="{{ url_for('views.project', pid=project['id']) }}#recent">
+      <input name="text" placeholder="What did you work on?" required aria-label="Work done">
+      <input type="date" name="date" value="{{ today }}" aria-label="Date">
+      <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" aria-label="Hours">
+      <select name="kind" aria-label="Kind"><option>work</option><option>milestone</option><option>note</option></select>
+      <button class="btn primary">Log</button>
+    </form>
+    {% endif %}
+    {% include "_timeline_rows.html" %}
+  </section>
+  </div>
+</div>
+{% endblock %}

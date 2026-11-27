@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Timeline · {{ project['title'] }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="crumbs"><a href="{{ url_for('views.project', pid=project['id']) }}">{{ project['title'] }}</a></p>
+    <h1>Timeline</h1>
+    <p class="muted">{% if total_hours %}{{ '%g'|format(total_hours) }} hours logged · {% endif %}
+      {% if show_auto %}<a href="?auto=0">Show only logged work</a>{% else %}<a href="?auto=1">Show automatic changes too</a>{% endif %}</p>
+  </div>
+</div>
+
+{% if can_edit %}
+<section class="card">
+  <form method="post" action="{{ url_for('views.log_work', pid=project['id']) }}" class="logform">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input name="text" placeholder="What did you work on?" required aria-label="Work done">
+    <input type="date" name="date" value="{{ today }}" aria-label="Date">
+    <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" aria-label="Hours">
+    <select name="kind" aria-label="Kind"><option>work</option><option>milestone</option><option>note</option></select>
+    <button class="btn primary">Log</button>
+  </form>
+</section>
+{% endif %}
+
+{% for month, rows in months.items() %}
+<section class="card">
+  <h2>{{ month }}</h2>
+  {% with timeline=rows, delete_ok=can_edit %}{% include "_timeline_rows.html" %}{% endwith %}
+</section>
+{% else %}
+<section class="card"><p class="muted">Nothing logged yet.</p></section>
+{% endfor %}
+{% endblock %}

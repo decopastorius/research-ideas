@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Register · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Create an account</h1>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Name <input name="name" required autofocus></label>
+    <label>Email <input type="email" name="email" required></label>
+    <label>Password <input type="password" name="password" minlength="8" required></label>
+    <button class="btn primary">Register</button>
+  </form>
+  <p class="muted">Have an account? <a href="{{ url_for('auth.login') }}">Log in</a></p>
+</section>
+{% endblock %}

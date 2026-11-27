@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Search · Research Tracker{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Search{% if q %}: “{{ q }}”{% endif %}</h1>
+  {% for kind, title, link, project_title in results %}
+  <div class="row">
+    <span class="badge">{{ kind }}</span>
+    <span><a href="{{ link }}">{{ title|short(120) }}</a><br><span class="muted small">{{ project_title }}</span></span>
+  </div>
+  {% else %}
+  <p class="muted">{{ 'No matches.' if q else 'Type in the search box above.' }}</p>
+  {% endfor %}
+</section>
+{% endblock %}

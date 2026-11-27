@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Research Tracker{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('views.dashboard') }}">Research Tracker</a>
+  {% if g.user %}
+  <form class="search" action="{{ url_for('views.search') }}" method="get">
+    <input type="search" name="q" placeholder="Search ideas, papers, people…" value="{{ request.args.get('q', '') }}">
+  </form>
+  <nav>
+    <a class="btn primary" href="{{ url_for('views.new_project') }}">+ New idea</a>
+    <span class="muted">{{ g.user['name'] }}</span>
+    <form method="post" action="{{ url_for('auth.logout') }}" class="inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="link">Log out</button>
+    </form>
+  </nav>
+  {% endif %}
+</header>
+<main>
+  {% for msg in get_flashed_messages() %}<div class="flash">{{ msg }}</div>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+</body>
+</html>
