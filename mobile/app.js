@@ -102,7 +102,9 @@ async function start() {
   route();
 }
 
-const redirectUri = () => location.origin + location.pathname;
+// Always the folder address (".../research-ideas/"), which is what's registered with Dropbox,
+// even if the page was opened as ".../index.html".
+const redirectUri = () => location.origin + location.pathname.replace(/index\.html$/, "");
 
 async function connect() {
   dbx = settings.appKey ? new Dropbox(settings.appKey, redirectUri()) : null;
