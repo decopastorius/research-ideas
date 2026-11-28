@@ -44,12 +44,49 @@ Markdown summary.
 4. **On first start,** enter your name and the folder for your projects. It
    suggests `Dropbox/Research Projects`.
 
+## On your phone
+
+The app itself runs on a computer, but the Dropbox app on your phone lets you
+read your projects and add notes on the go.
+
+**Reading.** Each project folder has an **`_Overview.md`**: summary, next
+actions, deadlines, hypotheses, datasets, analyses, recent discussions and
+activity. At the top of your projects folder, **`_Dashboard.md`** lists
+deadlines and next actions across every project. Open either in the Dropbox
+app. The app on your computer updates them whenever anyone uses it, and
+changes made in these files are overwritten, so don't edit them.
+
+**Adding notes.** In the Dropbox app, open `Research Projects/Inbox`, tap **+**,
+then **Create text file**. Any notes app that saves to Dropbox works too. The
+first line is the title. Start it with a keyword to say what the note is:
+
+| Start with | Becomes |
+|---|---|
+| `todo:` / `q:` | Next action / open question |
+| `met:` / `call:` | Discussion (the rest of the note is what was discussed) |
+| `paper:` | Paper (paste a DOI or a title) |
+| `hyp:` | Hypothesis |
+| `idea:` | A new research idea |
+| `did:` | Work log entry on the timeline |
+| `data:` / `analysis:` / `grant:` / `journal:` | Dataset / analysis / venue or grant |
+
+Notes dropped into a project's own `Inbox` folder are filed into that project,
+which also works for collaborators on shared projects. Next time you open the
+app on your computer, the dashboard shows how many notes are waiting. On the
+**Inbox** page, pick the project and click **File**. The app opens the matching
+form, already filled in, and deletes the note once you save. A guide to the
+keywords sits in the Inbox folder itself.
+
 ## How the files are organised
 
 ```
 Dropbox/Research Projects/
+  _Dashboard.md                          ← phone-readable summary of everything
+  Inbox/                                 ← quick notes from your phone
   statin-use-and-dementia-risk/          ← one folder per project
     project.md                           ← title, stage, tags, summary
+    _Overview.md                         ← phone-readable project summary
+    Inbox/                               ← quick notes for this project
     hypotheses/20261127-153012-a1b2-statin-users-have-lower.md
     datasets/…
     analyses/…

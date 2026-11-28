@@ -10,6 +10,12 @@
   {% endif %}
 </div>
 
+{% if notes %}
+<a class="flash inbox-banner" href="{{ url_for('views.inbox_page') }}">
+  <strong>{{ notes|length }} note{{ 's' if notes|length != 1 }} from your phone</strong> waiting in the inbox. File them →
+</a>
+{% endif %}
+
 {% if not projects %}
 <section class="card empty">
   <h2>{% if tag %}No ideas tagged “{{ tag }}”{% else %}No research ideas yet{% endif %}</h2>

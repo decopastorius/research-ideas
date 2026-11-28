@@ -283,3 +283,96 @@ def test_doc_format_round_trip():
     text = render_doc(meta, ent.body_fields(), {"notes": "multi\nline"})
     m, s = parse_doc(text, ent.body_fields())
     assert m["title"] == "T: with colon" and s["notes"] == "multi\nline"
+
+
+# --------------------------------------------------------------------------- phone inbox & summaries
+
+from research_tracker import inbox as inbox_mod
+
+
+def test_parse_note_prefixes():
+    n = inbox_mod.parse_note("todo: email Maria\nabout the protocol")
+    assert n["dest"] == "actions" and n["title"] == "email Maria" and n["body"] == "about the protocol"
+    n = inbox_mod.parse_note("Q: exclude prevalent MCI?")
+    assert n["dest"] == "actions" and n["extra"] == {"kind": "question"}
+    n = inbox_mod.parse_note("paper: https://doi.org/10.1093/aje/kwab001.")
+    assert n["dest"] == "papers" and n["doi"] == "10.1093/aje/kwab001"
+    n = inbox_mod.parse_note("idea:\nFrailty and polypharmacy\nCould use claims data")
+    assert n["dest"] == "project" and n["title"] == "Frailty and polypharmacy" and n["body"] == "Could use claims data"
+    n = inbox_mod.parse_note("Just a thought", "")
+    assert n["dest"] is None and n["title"] == "Just a thought"
+
+
+def test_inbox_filing_flow(env):
+    c, root = env
+    key = c.new_project("Statins")
+    assert c.text("/").count("note") >= 0  # dashboard creates the inbox
+    box = root / "Inbox"
+    assert (box / inbox_mod.HELP_FILE).exists()
+    (box / "Text file.txt").write_text("met: Call with Maria\nShe suggests a grace period.")
+    page = c.text("/")
+    assert "1 note from your phone" in page
+    inbox_page = c.text("/inbox")
+    assert "Call with Maria" in inbox_page and "Discussion" in inbox_page and inbox_mod.HELP_FILE not in inbox_page
+    token = re.search(r'name="note" value="([^"]+)"', inbox_page).group(1)
+
+    r = c.post("/inbox/file", {"note": token, "dest": "discussions", "project": key})
+    form = c.text(r.headers["Location"])
+    assert 'value="Call with Maria"' in form and "She suggests a grace period." in form and "from_inbox" in form
+
+    r = c.post(f"/p/{key}/discussions/new", {"topic": "Call with Maria", "date": "2026-11-28",
+                                              "summary": "She suggests a grace period.", "from_inbox": token})
+    assert r.headers["Location"].endswith("/inbox")
+    assert not (box / "Text file.txt").exists()
+    assert "Call with Maria" in c.text(f"/p/{key}")
+
+
+def test_project_inbox_and_quick_log(env):
+    c, root = env
+    key = c.new_project("Statins")
+    c.get(f"/p/{key}")  # creates the project's Inbox
+    (root / key / "Inbox" / "x.txt").write_text("did: re-ran sensitivity analysis")
+    token = re.search(r'name="note" value="([^"]+)"', c.text("/inbox")).group(1)
+    assert f'value="{key}" selected' in c.text("/inbox")
+    c.post("/inbox/file", {"note": token, "dest": "log", "project": key})
+    assert "re-ran sensitivity analysis" in c.text(f"/p/{key}/timeline?auto=0")
+    assert not (root / key / "Inbox" / "x.txt").exists()
+
+
+def test_idea_note_becomes_project(env):
+    c, root = env
+    c.get("/")
+    (root / "Inbox" / "idea.md").write_text("idea: Frailty and polypharmacy\nUse drug claims.")
+    token = re.search(r'name="note" value="([^"]+)"', c.text("/inbox")).group(1)
+    r = c.post("/inbox/file", {"note": token, "dest": "project"})
+    assert "Frailty+and+polypharmacy" in r.headers["Location"] or "Frailty%20and" in r.headers["Location"]
+    c.post("/projects/new", {"title": "Frailty and polypharmacy", "summary": "Use drug claims.", "from_inbox": token})
+    assert (root / "frailty-and-polypharmacy" / "project.md").exists()
+    assert not (root / "Inbox" / "idea.md").exists()
+
+
+def test_inbox_token_cannot_escape(env):
+    c, root = env
+    c.new_project("P")
+    secret = root / "p" / "project.md"
+    for token in ["0:p/project.md", "0:../x", "0:Inbox/../p/project.md", "9:Inbox/a.txt", "garbage"]:
+        c.post("/inbox/discard", {"note": token})
+    assert secret.exists()
+
+
+def test_phone_readable_summaries(env):
+    c, root = env
+    key = c.new_project("Statins", summary="Cohort study.")
+    c.post(f"/p/{key}/actions/new", {"text": "Renew REB", "due_date": "2026-12-10"})
+    c.post(f"/p/{key}/datasets/new", {"name": "ICES", "access_status": "approved", "access_expires": "2027-01-15"})
+    overview = (root / key / "_Overview.md").read_text()
+    assert overview.startswith("# Statins") and "- [ ] Renew REB (due 2026-12-10)" in overview
+    assert "2027-01-15: ICES: data access expires" in overview
+    # Overview isn't mistaken for project content, and its conflicted copies are cleaned up.
+    (root / key / "_Overview (Bob's conflicted copy 2026-11-28).md").write_text("old")
+    page = c.text(f"/p/{key}")
+    assert "conflicting edits" not in page
+    assert not (root / key / "_Overview (Bob's conflicted copy 2026-11-28).md").exists()
+    c.get("/")
+    dash = (root / "_Dashboard.md").read_text()
+    assert "Renew REB" in dash and "### Active" not in dash and "### Seed" in dash

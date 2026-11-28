@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Inbox · Research Tracker{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Inbox</h1>
+    <p class="muted">Notes you've jotted from your phone, waiting to be filed. Filing a note removes it from the inbox.</p>
+  </div>
+</div>
+
+{% for n in notes %}
+<section class="card note">
+  <div class="note-head">
+    <div>
+      <strong>{{ n['title'] or '(untitled)' }}</strong>
+      {% if n['dest'] %}<span class="badge">{{ dict(file_as)[n['dest']] }}</span>{% endif %}
+      <div class="muted small">{{ n['date'] }} · {% if n['project'] %}in <em>{{ n['project']['title'] }}</em>{% else %}main inbox{% endif %} · {{ n['name'] }}</div>
+    </div>
+  </div>
+  {% if n['body'] %}<div class="item-text small">{{ n['body'] }}</div>{% endif %}
+  {% if n['writable'] %}
+  <form method="post" action="{{ url_for('views.file_note') }}" class="logform file-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="note" value="{{ n['token'] }}">
+    <select name="dest" aria-label="File as">
+      {% for k, label in file_as %}<option value="{{ k }}" {{ 'selected' if k == (n['dest'] or 'actions') }}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="project" aria-label="Project">
+      {% if not n['project'] %}<option value="">Choose project…</option>{% endif %}
+      {% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if n['project'] and p['key'] == n['project']['key'] }}>{{ p['title']|short(50) }}</option>{% endfor %}
+    </select>
+    <button class="btn primary">File</button>
+  </form>
+  <form method="post" action="{{ url_for('views.discard_note') }}" class="inline" onsubmit="return confirm('Delete this note?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="note" value="{{ n['token'] }}">
+    <button class="link small">Delete note</button>
+  </form>
+  {% else %}<p class="muted small">This note is in a view-only shared folder.</p>{% endif %}
+</section>
+{% else %}
+<section class="card empty">
+  <h2>Inbox is empty</h2>
+  <p class="muted">Add notes from your phone in the Dropbox app: open <code>{{ inbox_path }}</code>, tap <strong>+</strong>, then
+    <strong>Create text file</strong>. Start the first line with <code>todo:</code>, <code>paper:</code>, <code>idea:</code>,
+    <code>met:</code> or <code>did:</code> to say what it is. A guide is in that folder.</p>
+</section>
+{% endfor %}
+{% endblock %}

@@ -6,6 +6,8 @@
   <h1>{{ 'Add' if is_new else 'Edit' }} {{ ent.singular|lower }}</h1>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if request.values.get('from_inbox') %}<input type="hidden" name="from_inbox" value="{{ request.values.get('from_inbox') }}">
+    <p class="flash small">Filing a note from your inbox. Check the details, then save.</p>{% endif %}
     {% for f in ent.fields %}{% set v = item[f.name] if item and item[f.name] is not none else '' %}
     {% if f.type == 'checkbox' %}
       <label class="check-label"><input type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if v and v not in ('0', 0) }}> {{ f.label }}</label>

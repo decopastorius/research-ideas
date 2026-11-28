@@ -143,3 +143,8 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .import summary { cursor: pointer; color: var(--accent); }
 .import p { margin: .4rem 0; }
 .import input[type=file] { flex: 1; min-width: 200px; }
+.inbox-banner { display: block; color: var(--text); }
+.inbox-banner:hover { text-decoration: none; border-color: var(--accent); }
+.note .item-text { margin: .5rem 0; }
+.file-form { margin: .7rem 0 .3rem; }
+.file-form select { min-width: 0; flex: 1 1 180px; }

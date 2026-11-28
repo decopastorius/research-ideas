@@ -6,7 +6,7 @@ from flask import (
     Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for,
 )
 
-from . import ris
+from . import inbox, ris
 from . import settings as settings_mod
 from .entities import ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, STATUS_FIELDS
 
@@ -40,6 +40,69 @@ def tags_of(project):
     return [t.strip().lower() for t in (project["tags"] or "").split(",") if t.strip()]
 
 
+# --------------------------------------------------------------------------- phone-readable files
+
+OVERVIEW = "_Overview.md"
+DASHBOARD = "_Dashboard.md"
+
+
+def write_if_changed(folder, name, text):
+    """Write a generated file, skipping unchanged content and removing Dropbox
+    conflicted copies of it (it is regenerated, so they hold nothing of value)."""
+    path = os.path.join(folder, name)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip() + "\n"
+    try:
+        stem = os.path.splitext(name)[0]
+        for other in os.listdir(folder):
+            if other.startswith(stem + " (") and "conflict" in other.lower():
+                os.remove(os.path.join(folder, other))
+        try:
+            with open(path, encoding="utf-8") as f:
+                if f.read() == text:
+                    return
+        except OSError:
+            pass
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    except OSError:
+        pass  # read-only shared folder: nothing to do
+
+
+def project_digest(proj):
+    store = g.store
+    data = {k: store.items(proj, k) for k in SECTION_ORDER}
+    deadlines = []
+    for o in data["opportunities"]:
+        if o["deadline"] and o["status"] not in CLOSED_OPPORTUNITY:
+            deadlines.append((o["deadline"], f"{o['name']} ({o['kind']})"))
+    for d in data["datasets"]:
+        if d["access_status"] not in ("expired", "declined"):
+            if d["access_expires"]:
+                deadlines.append((d["access_expires"], f"{d['name']}: data access expires"))
+            if d["ethics_expires"]:
+                deadlines.append((d["ethics_expires"], f"{d['name']}: ethics approval expires"))
+    deadlines.sort()
+    return data, deadlines
+
+
+def refresh_overview(proj):
+    if not proj or not proj["writable"]:
+        return
+    data, deadlines = project_digest(proj)
+    text = render_template("overview.md", project=proj, data=data, refs=ref_lookup(proj),
+                           deadlines=deadlines, timeline=g.store.items(proj, "timeline")[:15])
+    write_if_changed(proj["path"], OVERVIEW, text)
+    inbox.ensure_inbox(proj["path"])
+
+
+@bp.after_app_request
+def refresh_after_change(response):
+    key = (request.view_args or {}).get("key")
+    if request.method == "POST" and key and response.status_code < 400 and getattr(g, "store", None):
+        refresh_overview(g.store.project(key))
+    return response
+
+
 # --------------------------------------------------------------------------- settings
 
 @bp.route("/settings", methods=("GET", "POST"))
@@ -66,6 +129,7 @@ def settings():
             current = {"name": name, "roots": roots}
         else:
             settings_mod.save(path, {"name": name, "roots": roots})
+            inbox.ensure_inbox(roots[0])
             flash("Settings saved.")
             return redirect(url_for("views.dashboard"))
     return render_template(
@@ -112,10 +176,19 @@ def dashboard():
     actions.sort(key=lambda a: (not a["due_date"], a["due_date"], a["created"]))
     recent.sort(key=lambda t: t["created"], reverse=True)
     pipeline = {s: [p for p in projects if p["status"] == s] for s in PROJECT_STATUSES}
+    notes = inbox.list_notes(store)
+    if not tag:
+        # Keep the phone-readable summaries current, including collaborators' changes.
+        inbox.ensure_inbox(store.roots[0])
+        for p in projects:
+            refresh_overview(p)
+        write_if_changed(store.roots[0], DASHBOARD, render_template(
+            "dashboard.md", pipeline=pipeline, statuses=PROJECT_STATUSES, deadlines=deadlines,
+            actions=actions, notes=notes, today=today()))
     return render_template(
         "dashboard.html", pipeline=pipeline, statuses=PROJECT_STATUSES, projects=projects,
         deadlines=deadlines, actions=actions[:25], recent=recent[:10], today=today(),
-        tag=tag, all_tags=all_tags,
+        tag=tag, all_tags=all_tags, notes=notes,
     )
 
 
@@ -141,6 +214,8 @@ def new_project():
             key = g.store.create_project(title, summary, status, tags)
             proj = g.store.project(key)
             g.store.log(proj, f"Project created ({status})", "milestone")
+            consume_note()
+            refresh_overview(proj)
             return redirect(url_for("views.project", key=key))
     return render_template("project_form.html", project=None, statuses=PROJECT_STATUSES,
                            root=g.store.roots[0])
@@ -149,6 +224,7 @@ def new_project():
 @bp.route("/p/<key>")
 def project(key):
     proj = get_project(key)
+    refresh_overview(proj)
     sections = {k: g.store.items(proj, k) for k in SECTION_ORDER}
     return render_template(
         "project.html", project=proj, can_edit=proj["writable"],
@@ -290,6 +366,8 @@ def new_item(key, ekey):
             kind = {"discussions": "discussion", "analyses": "analysis"}.get(ekey, "change")
             g.store.log(proj, f"Added {ent.singular.lower()}: {item_label(ent, values)}", kind,
                         when=values.get("date") or None)
+            if consume_note():
+                return redirect(url_for("views.inbox_page"))
             return redirect(url_for("views.project", key=key) + f"#{ekey}")
         for e in errors:
             flash(e)
@@ -398,6 +476,66 @@ def import_ris(key):
         flash(f"Imported {added} paper{'s' if added != 1 else ''}"
               + (f"; skipped {skipped} already in this project." if skipped else "."))
     return redirect(url_for("views.project", key=key) + "#papers")
+
+
+# --------------------------------------------------------------------------- inbox
+
+FILE_AS = [
+    ("actions", "Next action / question"), ("log", "Timeline: work done"), ("discussions", "Discussion"),
+    ("papers", "Paper"), ("hypotheses", "Hypothesis"), ("analyses", "Analysis"), ("datasets", "Dataset"),
+    ("collaborators", "Collaborator"), ("opportunities", "Venue or grant"), ("project", "New research idea"),
+]
+
+
+def consume_note():
+    token = request.form.get("from_inbox")
+    if token and inbox.consume(g.store, token):
+        flash("Note filed and removed from the inbox.")
+        return True
+    return False
+
+
+@bp.route("/inbox")
+def inbox_page():
+    notes = inbox.list_notes(g.store)
+    projects = sorted((p for p in g.store.projects() if p["writable"]), key=lambda p: p["title"].lower())
+    return render_template("inbox.html", notes=notes, projects=projects, file_as=FILE_AS,
+                           inbox_path=os.path.join(g.store.roots[0], inbox.INBOX))
+
+
+@bp.route("/inbox/file", methods=("POST",))
+def file_note():
+    note = inbox.find(g.store, request.form.get("note"))
+    if note is None:
+        flash("That note is no longer in the inbox.")
+        return redirect(url_for("views.inbox_page"))
+    dest = request.form.get("dest", "")
+    if dest == "project":
+        return redirect(url_for("views.new_project", from_inbox=note["token"], **inbox.prefill(note, dest)))
+    proj = g.store.project(request.form.get("project", ""))
+    if proj is None:
+        flash("Choose which project to file the note in.")
+        return redirect(url_for("views.inbox_page"))
+    if not proj["writable"]:
+        abort(403, "This project folder is read-only for you (view-only access in Dropbox).")
+    if dest == "log":
+        text = note["title"] + (f": {note['body']}" if note["body"] else "")
+        g.store.log(proj, text, "work", auto=False, when=note["date"])
+        inbox.consume(g.store, note["token"])
+        refresh_overview(proj)
+        flash(f"Logged on the timeline of “{proj['title']}”.")
+        return redirect(url_for("views.inbox_page"))
+    if dest not in ENTITIES:
+        abort(400)
+    return redirect(url_for("views.new_item", key=proj["key"], ekey=dest, from_inbox=note["token"],
+                            **inbox.prefill(note, dest)))
+
+
+@bp.route("/inbox/discard", methods=("POST",))
+def discard_note():
+    if inbox.consume(g.store, request.form.get("note")):
+        flash("Note deleted (Dropbox keeps deleted files for a while if you need it back).")
+    return redirect(url_for("views.inbox_page"))
 
 
 # --------------------------------------------------------------------------- export & search

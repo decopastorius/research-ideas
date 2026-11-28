@@ -14,6 +14,7 @@
     <input type="search" name="q" placeholder="Search ideas, papers, people…" value="{{ request.args.get('q', '') }}">
   </form>
   <nav>
+    <a href="{{ url_for('views.inbox_page') }}">Inbox</a>
     <a class="btn primary" href="{{ url_for('views.new_project') }}">+ New idea</a>
     <a href="{{ url_for('views.settings') }}" title="Settings">{{ g.settings['name'] }} · Settings</a>
   </nav>

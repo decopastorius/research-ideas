@@ -4,9 +4,10 @@
   <h1>{{ 'Edit idea' if project else 'New research idea' }}</h1>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Title <input name="title" required value="{{ project['title'] if project else request.form.get('title', '') }}" autofocus></label>
+    {% if request.values.get('from_inbox') %}<input type="hidden" name="from_inbox" value="{{ request.values.get('from_inbox') }}">{% endif %}
+    <label>Title <input name="title" required value="{{ project['title'] if project else request.values.get('title', '') }}" autofocus></label>
     <label>Summary <span class="muted small">the core question, why it matters, what success looks like</span>
-      <textarea name="summary" rows="5">{{ project['summary'] if project else request.form.get('summary', '') }}</textarea></label>
+      <textarea name="summary" rows="5">{{ project['summary'] if project else request.values.get('summary', '') }}</textarea></label>
     <label>Stage
       <select name="status">
         {% for s in statuses %}<option {{ 'selected' if project and project['status'] == s }}>{{ s }}</option>{% endfor %}
