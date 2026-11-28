@@ -25,7 +25,8 @@ function loadSettings() {
   const s = lsGet(LS_SETTINGS, {});
   // "/Research Projects" was the built-in default before; treat it as "not chosen" so the current default applies.
   const chosen = s.roots && s.roots.length && !(s.roots.length === 1 && s.roots[0] === "/Research Projects");
-  return { appKey: s.appKey || DROPBOX_APP_KEY || "", roots: chosen ? s.roots : DEFAULT_ROOTS, name: s.name || "" };
+  // A key built into config.js always wins, so replacing it there takes effect on every phone.
+  return { appKey: DROPBOX_APP_KEY || s.appKey || "", roots: chosen ? s.roots : DEFAULT_ROOTS, name: s.name || "" };
 }
 
 let settings = loadSettings();

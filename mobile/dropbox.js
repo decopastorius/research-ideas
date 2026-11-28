@@ -44,6 +44,9 @@ export class Dropbox {
     this.appKey = appKey;
     this.redirectUri = redirectUri;
     this.auth = load(LS_AUTH);
+    // A sign-in belongs to one Dropbox app; if the app key changed, start fresh.
+    // (Sign-ins saved before this check existed have no app_key and are also discarded.)
+    if (this.auth && this.auth.app_key !== appKey) { this.auth = null; save(LS_AUTH, null); }
   }
 
   get signedIn() { return !!(this.auth && this.auth.refresh_token); }
@@ -102,6 +105,7 @@ export class Dropbox {
       refresh_token: refreshToken || (this.auth && this.auth.refresh_token),
       expires_at: Date.now() + (r.expires_in || 14400) * 1000,
       account_id: r.account_id || (this.auth && this.auth.account_id),
+      app_key: this.appKey,
     };
     save(LS_AUTH, this.auth);
   }
@@ -117,7 +121,7 @@ export class Dropbox {
       } catch (e) {
         // Only forget the sign-in if Dropbox says it's no longer valid (e.g. the app was
         // disconnected in Dropbox). Network trouble or a busy server must not sign you out.
-        if (e instanceof AuthError && e.code === "invalid_grant") this.signOut();
+        if (e instanceof AuthError && ["invalid_grant", "invalid_client", "unauthorized_client"].includes(e.code)) this.signOut();
         else if (e instanceof AuthError) throw new OfflineError(e.message);
         throw e;
       }
