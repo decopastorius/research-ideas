@@ -4,7 +4,6 @@ name: Publish phone app
 
 on:
   push:
-    branches: [main]
     paths: ["mobile/**", ".github/workflows/phone-app.yml"]
   workflow_dispatch:
 
@@ -19,6 +18,8 @@ concurrency:
 
 jobs:
   deploy:
+    # Publish only from the repository's default branch, whatever it is called.
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     environment:
       name: github-pages

@@ -106,8 +106,8 @@ research never leaves your Dropbox.
 
 **1. Publish the page.** It needs a secure (`https://`) address.
 
-- *GitHub Pages (free if this repository is public):* merge this code into
-  `main`. Then in the repository's **Settings → Pages**, set **Source** to
+- *GitHub Pages (free if this repository is public):* make sure this code is on the
+  repository's default branch. Then in the repository's **Settings → Pages**, set **Source** to
   **GitHub Actions**. The included workflow publishes `mobile/` to
   `https://<your-github-username>.github.io/<repository-name>/`. Only the
   app's code becomes public; your research stays private in Dropbox.
