@@ -8,7 +8,7 @@ import {
 } from "./format.js";
 
 const PROJECT_FILE = "project.md";
-const MANAGED_DIRS = new Set([...SCHEMA.section_order, "timeline", SCHEMA.inbox.folder.toLowerCase(), "sr&ed"]);
+const MANAGED_DIRS = new Set([...SCHEMA.section_order, "timeline", SCHEMA.inbox.folder.toLowerCase(), "sr&ed", "correspondence"]);
 const INBOX = SCHEMA.inbox.folder.toLowerCase();
 const NOTE_EXT = /\.(txt|md)$/i;
 
@@ -387,6 +387,13 @@ export class Repo {
     if (!SCHEMA.project_statuses.includes(status)) status = "active";
     const meta = { title: folder.name, status, tags: "", created: nowIso() };
     await this._write(`${folder.path}/${PROJECT_FILE}`, renderDoc(meta, SCHEMA.project_fields, { summary: "" }), "add");
+  }
+
+  // Outlook exports waiting in the project's Correspondence folder (read by the desktop app).
+  pendingEmailExports(proj) {
+    const prefix = `${proj.dirLower}/correspondence/`;
+    return [...this.entries.keys()].filter((l) => l.startsWith(prefix) && /\.(mbox|eml|msg)$/.test(l)
+      && !l.slice(prefix.length).includes("/") && !basename(l).startsWith(".")).length;
   }
 
   conflicts(proj) {

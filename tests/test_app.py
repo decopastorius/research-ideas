@@ -541,3 +541,94 @@ def test_time_entry_correction_keeps_history(env):
     ts = Document(str(root / key / "SR&ED" / "2026" / "271 Time sheet 2026.docx"))
     text = "\n".join(cell.text for t in ts.tables for r in t.rows for cell in r.cells)
     assert "Ran model *" in text and "activity: (none) → Data Analysis" in text
+
+
+# --------------------------------------------------------------------------- email import
+
+import mailbox as _mailbox
+from email.message import EmailMessage as _Email
+
+from research_tracker import mailimport
+
+
+def _mbox(path, messages):
+    box = _mailbox.mbox(str(path))
+    for mid, date, subj, frm, to, cc in messages:
+        m = _Email()
+        m["Message-ID"], m["Date"], m["Subject"], m["From"], m["To"] = mid, date, subj, frm, to
+        if cc:
+            m["Cc"] = cc
+        m.set_content("Body text that must never be stored.")
+        box.add(m)
+    box.flush()
+    box.close()
+
+
+def _age(path, seconds=600):
+    t = os.path.getmtime(path) - seconds
+    os.utime(path, (t, t))
+
+
+def test_email_import_from_mbox(env):
+    c, root = env
+    key = c.new_project("Statins")
+    c.post(f"/p/{key}/collaborators/new", {"name": "Maria Chen", "email": "maria@uni.ca"})
+    folder = root / key / "Correspondence"
+    folder.mkdir()
+    thread = [
+        ("<a1@x>", "Mon, 10 Nov 2026 09:15:00 -0500", "Grace period for statin exposure", "André Amaral <andre@uni.ca>", "Maria Chen <maria@uni.ca>", "lee@uni.ca"),
+        ("<a2@x>", "Mon, 10 Nov 2026 11:02:00 -0500", "RE: Grace period for statin exposure", "maria@uni.ca", "andre@uni.ca", ""),
+        ("<a3@x>", "Tue, 11 Nov 2026 08:00:00 -0500", "RES: Grace period for statin exposure", "=?utf-8?q?Jo=C3=A3o_Silva?= <joao@uni.br>", "andre@uni.ca", ""),
+        ("<b1@x>", "Wed, 12 Nov 2026 10:00:00 -0500", "Data access renewal", "andre@uni.ca", "access@custodian.ca", ""),
+    ]
+    _mbox(folder / "Statins.mbox", thread)
+    page = c.text(f"/p/{key}")
+    assert "imported" not in page and (folder / "Statins.mbox").exists()  # just written: wait until settled
+    _age(folder / "Statins.mbox")
+    page = c.text(f"/p/{key}")  # opening the project imports
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    disc = {d["topic"]: d for d in s.items(s.project(key), "discussions")}
+    assert set(disc) == {"Email: Grace period for statin exposure", "Email: Data access renewal"}
+    g = disc["Email: Grace period for statin exposure"]
+    assert g["date"] == "2026-11-10" and g["collaborator_id"]  # matched Maria
+    assert len(g["summary"].splitlines()) == 3 and "From: João Silva" in g["summary"]
+    assert "To: Maria Chen · Cc: lee@uni.ca" in g["summary"]
+    assert "Body text" not in str(disc)
+    assert not (folder / "Statins.mbox").exists()  # deleted after reading (default)
+    assert "imported 4 new email(s) into 2 conversation(s)" in page
+
+    # Re-exporting the whole folder later (old emails + one new reply) adds only the new one.
+    _mbox(folder / "Statins.mbox", thread + [
+        ("<a4@x>", "Thu, 13 Nov 2026 14:30:00 -0500", "RE: Grace period for statin exposure", "andre@uni.ca", "maria@uni.ca", "")])
+    _age(folder / "Statins.mbox")
+    c.get(f"/p/{key}")
+    disc = {d["topic"]: d for d in s.items(s.project(key), "discussions")}
+    assert len(disc) == 2 and len(disc["Email: Grace period for statin exposure"]["summary"].splitlines()) == 4
+
+
+def test_email_import_eml_and_keep_setting(tmp_path):
+    app, root = make_app(tmp_path)
+    settings = json.loads(open(app.config["SETTINGS_PATH"]).read())
+    settings["delete_imported_email"] = False
+    open(app.config["SETTINGS_PATH"], "w").write(json.dumps(settings))
+    c = Client(app)
+    key = c.new_project("P")
+    folder = root / key / "Correspondence"
+    folder.mkdir()
+    m = _Email()
+    m["Message-ID"], m["Date"], m["Subject"] = "<e1@x>", "Fri, 14 Nov 2026 16:00:00 +0000", "Protocol draft"
+    m["From"], m["To"] = "a@x.org", "b@x.org"
+    m.set_content("hello")
+    (folder / "protocol.eml").write_bytes(bytes(m))
+    (folder / "broken.mbox").write_bytes(b"\x00not an mbox")
+    _age(folder / "protocol.eml")
+    _age(folder / "broken.mbox")
+    c.post(f"/p/{key}/import-email")
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    topics = [d["topic"] for d in s.items(s.project(key), "discussions")]
+    assert topics == ["Email: Protocol draft"]
+    assert (folder / "protocol.eml").exists()  # kept: delete turned off
+    assert (folder / "broken.mbox").exists()  # nothing readable in it: never deleted
+    assert mailimport.thread_key("RE: Fwd: ENC: Protocol draft") == "protocol draft"

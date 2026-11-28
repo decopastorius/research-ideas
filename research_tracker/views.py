@@ -6,7 +6,7 @@ from flask import (
     Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for,
 )
 
-from . import inbox, ris
+from . import inbox, mailimport, ris
 from . import settings as settings_mod
 from . import sred
 from .entities import (ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES, SRED_ACTIVITIES,
@@ -106,6 +106,34 @@ def refresh_after_change(response):
     return response
 
 
+# --------------------------------------------------------------------------- email import
+
+def import_email(proj, announce=False):
+    """Read any Outlook exports waiting in the project's Correspondence folder."""
+    if not proj or not proj["writable"] or not mailimport.pending_exports(proj):
+        return None
+    try:
+        result = mailimport.import_project(g.store, proj, delete=g.settings.get("delete_imported_email", True))
+    except ImportError:
+        return None  # .msg support not installed yet
+    if result["emails"] or announce:
+        flash(f"{proj['title']}: imported {result['emails']} new email(s) into {result['threads']} conversation(s)"
+              + (" and removed the export files." if result["files"] and g.settings.get("delete_imported_email", True) else "."))
+    if result.get("waiting") and announce:
+        flash(f"{proj['title']}: {result['waiting']} export(s) were changed in the last 2 minutes; they'll be read once finished.")
+    for err in result["errors"]:
+        flash(f"{proj['title']}: couldn't read {err}. If Dropbox is still syncing it, it'll be tried again later.")
+    return result
+
+
+@bp.route("/p/<key>/import-email", methods=("POST",))
+def import_email_now(key):
+    proj = get_project(key, write=True)
+    if import_email(proj, announce=True) is None:
+        flash(f"No email exports waiting in {mailimport.FOLDER}.")
+    return redirect(url_for("views.project", key=key) + "#discussions")
+
+
 # --------------------------------------------------------------------------- settings
 
 @bp.route("/settings", methods=("GET", "POST"))
@@ -129,9 +157,10 @@ def settings():
         if errors:
             for e in errors:
                 flash(e)
-            current = {"name": name, "roots": roots}
+            current = {"name": name, "roots": roots, "delete_imported_email": bool(request.form.get("delete_imported_email"))}
         else:
-            settings_mod.save(path, {"name": name, "roots": roots})
+            settings_mod.save(path, {"name": name, "roots": roots,
+                                     "delete_imported_email": bool(request.form.get("delete_imported_email"))})
             inbox.ensure_inbox(roots[0])
             flash("Settings saved.")
             return redirect(url_for("views.dashboard"))
@@ -184,6 +213,7 @@ def dashboard():
         # Keep the phone-readable summaries current, including collaborators' changes.
         inbox.ensure_inbox(store.roots[0])
         for p in projects:
+            import_email(p)
             refresh_overview(p)
             if p["sred"] and p["writable"]:
                 for y in sred.years_to_generate():
@@ -242,6 +272,7 @@ def new_project():
 @bp.route("/p/<key>")
 def project(key):
     proj = get_project(key)
+    import_email(proj)
     refresh_overview(proj)
     sections = {k: g.store.items(proj, k) for k in SECTION_ORDER}
     timeline = g.store.items(proj, "timeline")

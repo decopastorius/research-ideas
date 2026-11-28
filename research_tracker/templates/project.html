@@ -50,6 +50,12 @@
       <div><h2>{{ ent.plural }}</h2><p class="muted small">{{ ent.blurb }}</p></div>
       <div class="toolbar">
         {% if key == 'papers' and sections[key] %}<a class="btn small" href="{{ url_for('views.export_ris', key=project['key']) }}" title="Import into EndNote with File › Import › Reference Manager (RIS)">Export to EndNote</a>{% endif %}
+        {% if key == 'discussions' and can_edit %}
+        <form method="post" action="{{ url_for('views.import_email_now', key=project['key']) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn small" title="Read Outlook exports placed in this project's Correspondence folder">Import emails</button>
+        </form>
+        {% endif %}
         {% if can_edit %}<a class="btn small primary" href="{{ url_for('views.new_item', key=project['key'], ekey=key) }}">+ Add</a>{% endif %}
       </div>
     </div>

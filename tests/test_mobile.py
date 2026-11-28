@@ -54,6 +54,7 @@ def test_mobile_end_to_end(tmp_path):
           "status: read\nrelevance: high\n---\n")
     write(str(root / "Inbox" / "Text file.txt"), "paper: 10.1001/jamaneurol.2022.0123\nRecommended by Maria\n")
     write(str(root / "Inbox" / "_How to add notes from your phone.txt"), "help")
+    write(str(root / key / "Correspondence" / "Statins.mbox"), "From x\n")
     # Existing projects in the user's own structure, from before the app.
     write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "data.csv"), "a,b\n")
     for i in range(30):  # a deep folder of the user's own data: must not be listed

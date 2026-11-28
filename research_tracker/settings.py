@@ -16,7 +16,9 @@ def load(path):
             data = json.load(f)
     except (OSError, ValueError):
         data = {}
-    return {"name": data.get("name", ""), "roots": [r for r in data.get("roots", []) if r]}
+    return {"name": data.get("name", ""), "roots": [r for r in data.get("roots", []) if r],
+            # Delete email exports from Dropbox once their details have been recorded.
+            "delete_imported_email": data.get("delete_imported_email", True)}
 
 
 def save(path, data):

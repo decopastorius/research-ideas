@@ -573,6 +573,8 @@ async function projectView(key) {
     <a class="small" href="${dropboxUrl(proj.dir)}" target="_blank" rel="noopener">Open folder in Dropbox ↗</a>
   </div>
   ${conflicts.length ? `<div class="card warn"><strong>Conflicting edits.</strong> Dropbox kept two versions of: ${conflicts.map((c) => `<code>${h(c)}</code>`).join(", ")}. Merge them on your computer.</div>` : ""}
+  ${repo.pendingEmailExports(proj) ? `<div class="card banner">${repo.pendingEmailExports(proj)} email export(s) waiting in
+    <code>Correspondence</code>. Open Research Tracker on your computer to import them into Discussions.</div>` : ""}
   ${proj.summary ? `<details class="card summary" ${proj.summary.length < 240 ? "open" : ""}><summary>Summary</summary><p>${h(proj.summary)}</p></details>` : ""}
 
   ${SCHEMA.section_order.map((k) => {

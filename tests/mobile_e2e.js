@@ -181,6 +181,8 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
 
   // 6. Edit a hypothesis status in the project view
   await page.goto(APP + "#/p/statin-use-and-dementia-risk");
+  await page.locator(".banner", { hasText: "1 email export(s) waiting" }).waitFor({ timeout: 8000 });
+  check(true, "phone shows email exports waiting for the computer");
   await page.locator("details#hypotheses a.item").first().click();
   await page.selectOption('select[name="status"]', "supported");
   await shot("m-form");

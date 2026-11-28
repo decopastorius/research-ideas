@@ -11,6 +11,8 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Your name <span class="muted small">recorded on timeline entries, so collaborators see who did what</span>
       <input name="name" value="{{ current['name'] }}" required autofocus></label>
+    <label class="check-label"><input type="checkbox" name="delete_imported_email" value="1" {{ 'checked' if current.get('delete_imported_email', True) }}>
+      Delete email exports after importing <span class="muted small">(only the date, subject and people are kept)</span></label>
     <label>Project folders <span class="muted small">one per line; new projects go in the first one</span>
       <textarea name="roots" rows="3" required>{{ current['roots']|join('\n') if current['roots'] else suggestion }}</textarea></label>
     <p class="muted small">
