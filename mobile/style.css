@@ -166,3 +166,7 @@ details.summary p { white-space: pre-wrap; margin: .5rem 0 0; }
 .btn[aria-disabled="true"] { opacity: .6; }
 a.btn { text-decoration: none; }
 .loading-card { margin-top: 1.5rem; text-align: center; }
+a.tl.editable { color: var(--text); text-decoration: none; }
+a.tl.editable:active { background: var(--bg); }
+.history { white-space: pre-wrap; color: var(--muted); }
+.form .row-inline label { flex: 1; margin-bottom: 0; }

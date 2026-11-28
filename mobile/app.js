@@ -329,6 +329,7 @@ async function route() {
     if (parts[0] === "adopt") return adoptView();
     if (parts[0] === "folders") return await foldersView(q.get("path") || "");
     if (parts[0] === "p" && parts.length === 2) return await projectView(parts[1]);
+    if (parts[0] === "p" && parts[2] === "timeline" && parts[3]) return await timeEntryView(parts[1], parts[3]);
     if (parts[0] === "p" && parts[2] === "timeline") return await timelineView(parts[1]);
     if (parts[0] === "p" && parts[2] === "edit") return await projectEditView(parts[1]);
     if (parts[0] === "p" && parts.length === 4) return await itemView(parts[1], parts[2], parts[3]);
@@ -602,7 +603,7 @@ async function projectView(key) {
         <button class="btn" type="button" id="proj-timer">Start timer</button>
       </div>
     </form>
-    ${timeline.map(timelineRow).join("") || `<p class="muted small">Nothing yet.</p>`}
+    ${timeline.map((t) => timelineRow(t, proj.key)).join("") || `<p class="muted small">Nothing yet.</p>`}
     <a class="btn small" href="#/p/${enc(proj.key)}/timeline">Full timeline</a>
   </section>`;
 
@@ -697,10 +698,55 @@ function itemRow(proj, k, it, refs, today) {
     ${firstText ? `<span class="muted small snippet">${h(short(it[firstText.name], 140))}</span>` : ""}</span></a>`;
 }
 
-function timelineRow(t) {
-  return `<div class="tl ${t.auto ? "auto" : ""} k-${h(t.kind)}"><span class="date">${h(t.date)}</span>
+function timelineRow(t, key = null) {
+  const body = `<span class="date">${h(t.date)}</span>
     <span>${t.activity ? `<span class="badge">${h(t.activity)}</span> ` : ""}${h(t.text)} <span class="muted small">${
-      t.start ? `${h(t.start)}${t.end ? `–${h(t.end)}` : ""} ` : ""}${t.hours ? `· ${t.hours} h ` : ""}${t.by ? `· ${h(t.by)}` : ""}</span></span></div>`;
+      t.start ? `${h(t.start)}${t.end ? `–${h(t.end)}` : ""} ` : ""}${t.hours ? `· ${t.hours} h ` : ""}${t.by ? `· ${h(t.by)}` : ""}${
+      t.history ? " · corrected" : ""}</span></span>`;
+  // Work you logged can be corrected (tap it); automatic entries can't.
+  return key && !t.auto
+    ? `<a class="tl k-${h(t.kind)} editable" href="#/p/${enc(key)}/timeline/${enc(t.id)}">${body}</a>`
+    : `<div class="tl ${t.auto ? "auto" : ""} k-${h(t.kind)}">${body}</div>`;
+}
+
+async function timeEntryView(key, id) {
+  const seq = ++routeSeq;
+  const proj = await repo.project(key);
+  const entry = proj && (await repo.items(proj, "timeline")).find((t) => t.id === id);
+  if (seq !== routeSeq) return;
+  if (!entry || entry.auto) { toast("That entry can't be edited."); return go(`#/p/${enc(key)}`); }
+  view.innerHTML = `
+  <a class="back" href="#/p/${enc(key)}#recent">‹ ${h(short(proj.title, 40))}</a>
+  <h1>Correct time entry</h1>
+  <p class="muted small">Recorded ${h(entry.created.replace("T", " ").slice(0, 16))}${entry.by ? ` by ${h(entry.by)}` : ""}.
+    Your correction is added to the entry's history, so the original stays traceable.</p>
+  <form id="teform" class="card form">
+    <label>What was done<input name="text" required value="${h(entry.text)}"></label>
+    <label>SR&amp;ED activity${activitySelect("activity", entry.activity).replace('<option value="">SR&amp;ED activity…</option>', '<option value="">(not classified)</option>')}</label>
+    <label>Date<input type="date" name="date" required value="${h(entry.date)}"></label>
+    <div class="row-inline">
+      <label>Start<input type="time" name="start" value="${h(entry.start)}"></label>
+      <label>End<input type="time" name="end" value="${h(entry.end)}"></label>
+      <label>Hours<input type="number" name="hours" step="0.01" min="0" inputmode="decimal" value="${entry.hours ?? ""}"></label>
+    </div>
+    <button class="btn primary big">Save correction</button>
+  </form>
+  ${entry.history ? `<section class="card"><h2>Change history</h2><p class="small history">${h(entry.history)}</p></section>` : ""}`;
+  document.getElementById("teform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = ev.target.elements;
+    const start = f.start.value, end = f.end.value;
+    const span = minutesBetween(start, end);
+    if ((start || end) && span === null) return toast("Enter both a start and an end time, with the end later.", { error: true });
+    let hours = f.hours.value === "" ? null : parseFloat(f.hours.value);
+    if (span !== null && hours === null) hours = Math.round(span / 60 * 100) / 100;
+    try {
+      const changed = await repo.amendTimeEntry(proj, entry, {
+        date: f.date.value, activity: f.activity.value, start, end, hours, text: f.text.value.trim() });
+      toast(changed ? "Corrected. The change is recorded in the entry's history." : "Nothing changed.");
+      go(`#/p/${enc(key)}#recent`);
+    } catch (e) { showError(e); }
+  };
 }
 
 async function timelineView(key) {
@@ -710,7 +756,7 @@ async function timelineView(key) {
   const rows = await repo.items(proj, "timeline");
   if (seq !== routeSeq) return;
   view.innerHTML = `<a class="back" href="#/p/${enc(key)}">‹ ${h(proj.title)}</a><h1>Timeline</h1>
-    <section class="card">${rows.map(timelineRow).join("") || `<p class="muted">Nothing yet.</p>`}</section>`;
+    <section class="card">${rows.map((t) => timelineRow(t, key)).join("") || `<p class="muted">Nothing yet.</p>`}</section>`;
 }
 
 async function refLookup(proj) {

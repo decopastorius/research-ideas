@@ -95,7 +95,8 @@ def test_mobile_end_to_end(tmp_path):
     from research_tracker import sred
     work = {w["text"]: w for w in sred.work_entries(store.items(proj, "timeline"))}
     timed = work["Ran sensitivity analysis"]
-    assert (timed["activity"], timed["start"], timed["end"], timed["hours"]) == ("Data Analysis", "09:00", "11:30", 2.5)
+    assert (timed["activity"], timed["start"], timed["end"], timed["hours"]) == ("Testing", "09:00", "12:00", 3.0)
+    assert "activity: Data Analysis → Testing" in timed["history"] and "end: 11:30 → 12:00" in timed["history"]
     timer = work["Protocol revisions"]
     assert timer["activity"] == "Study Design" and timer["source"] == "timer" and 1.45 <= timer["hours"] <= 1.55
     written = sred.generate(store, proj)

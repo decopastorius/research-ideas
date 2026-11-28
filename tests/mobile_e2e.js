@@ -271,6 +271,17 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator("#timer[hidden]").waitFor({ state: "attached" });
   check(await page.evaluate(() => localStorage.getItem("rt.timer")) === null, "stopping the timer logs the time");
 
+  // Correct a time entry: give the earlier unclassified-looking entry a different activity
+  await page.goto(APP + "#/p/statin-use-and-dementia-risk");
+  await page.locator("a.tl.editable", { hasText: "Ran sensitivity analysis" }).click();
+  await page.locator("#teform").waitFor();
+  await page.selectOption('#teform select[name="activity"]', "Testing");
+  await page.fill('#teform input[name="end"]', "12:00");
+  await page.fill('#teform input[name="hours"]', "");
+  await page.click("#teform button.primary");
+  await page.locator("a.tl.editable", { hasText: "corrected" }).first().waitFor();
+  check(true, "a time entry can be corrected on the phone");
+
   // 9b. Point the app at existing folders (/Projetos/Current + /Finished) and add old projects
   await page.goto(APP + "#/folders");
   await page.locator(".line", { hasText: "Projetos" }).click();

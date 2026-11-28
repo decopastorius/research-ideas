@@ -471,6 +471,18 @@ export class Repo {
     if (ent) await this._delete(ent.path);
   }
 
+  // Correct a time entry; what changed is appended to its change history (same format as the desktop app).
+  async amendTimeEntry(proj, entry, changes) {
+    const show = (v) => (v === null || v === undefined || v === "" ? "(none)" : String(v).replace(/\n/g, " "));
+    const diffs = Object.entries(changes).filter(([k, v]) => show(entry[k]) !== show(v)).map(([k, v]) => `${k}: ${show(entry[k])} → ${show(v)}`);
+    if (!diffs.length) return false;
+    const stamp = nowIso().slice(0, 16).replace("T", " ");
+    const line = `${stamp} by ${this.user || "unknown"}: ${diffs.join("; ")}`;
+    const history = (entry.history || "").trim();
+    await this.saveItem(proj, "timeline", { ...changes, history: history ? `${history}\n${line}` : line }, entry);
+    return true;
+  }
+
   async log(proj, text, kind = "change", { auto = true, when = null, hours = null, activity = "", start = "", end = "", source = "manual" } = {}) {
     await this.saveItem(proj, "timeline", {
       date: when || todayIso(), kind, by: this.user, hours, auto, text, activity, start, end, source,
