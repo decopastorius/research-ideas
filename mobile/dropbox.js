@@ -39,6 +39,27 @@ function save(key, value) {
   try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked */ }
 }
 
+// The pending sign-in is also kept in a cookie (30 minutes), which survives cases where a phone
+// pauses or restarts the app before its local storage has been written to disk.
+const COOKIE = "rt_pkce";
+const cookiePath = () => location.pathname.replace(/[^/]*$/, "");
+function savePending(value) {
+  save(LS_PKCE, value);
+  try {
+    document.cookie = value === null
+      ? `${COOKIE}=; Max-Age=0; Path=${cookiePath()}; Secure; SameSite=Lax`
+      : `${COOKIE}=${encodeURIComponent(JSON.stringify(value))}; Max-Age=1800; Path=${cookiePath()}; Secure; SameSite=Lax`;
+  } catch { /* cookies blocked */ }
+}
+function loadPending() {
+  const fromStorage = load(LS_PKCE);
+  if (fromStorage) return fromStorage;
+  try {
+    const m = document.cookie.split("; ").find((c) => c.startsWith(COOKIE + "="));
+    return m ? JSON.parse(decodeURIComponent(m.slice(COOKIE.length + 1))) : null;
+  } catch { return null; }
+}
+
 export class Dropbox {
   constructor(appKey, redirectUri) {
     this.appKey = appKey;
@@ -58,12 +79,12 @@ export class Dropbox {
   // One pending sign-in is reused for 15 minutes, so the app reloading while you're in Dropbox
   // doesn't invalidate the code you bring back.
   async prepareSignIn() {
-    let pkce = load(LS_PKCE);
+    let pkce = loadPending();
     if (!pkce || !pkce.challenge || pkce.app_key !== this.appKey || Date.now() - (pkce.created || 0) > 15 * 60_000) {
       const { verifier, challenge } = await pkcePair();
       pkce = { verifier, challenge, state: b64url(crypto.getRandomValues(new Uint8Array(12))),
                redirect: this.redirectUri, app_key: this.appKey, created: Date.now() };
-      save(LS_PKCE, pkce);
+      savePending(pkce);
     }
     const base = {
       client_id: this.appKey, response_type: "code", code_challenge: pkce.challenge,
@@ -77,15 +98,18 @@ export class Dropbox {
 
   // Finish sign-in with the code Dropbox sent back (redirect) or showed on screen (pasted).
   async finishSignIn(code, state = null) {
-    const pkce = load(LS_PKCE);
-    if (!pkce) throw new AuthError("Sign-in expired. Please start again.");
+    const pkce = loadPending();
+    if (!pkce) {
+      throw new AuthError("This copy of the app didn't start that sign-in. Paste the code into the same place you tapped " +
+        "“Get a code” (the home-screen app or the Chrome tab, not the other one), or tap “Get a code” again here.");
+    }
     if (state !== null && state !== pkce.state) throw new AuthError("Sign-in didn't match. Please start again.");
     const body = new URLSearchParams({
       grant_type: "authorization_code", code: code.trim(), client_id: this.appKey, code_verifier: pkce.verifier,
     });
     if (state !== null && pkce.redirect) body.set("redirect_uri", pkce.redirect);
     const r = await this._tokenRequest(body);
-    save(LS_PKCE, null);
+    savePending(null);
     this._storeToken(r, r.refresh_token);
   }
 

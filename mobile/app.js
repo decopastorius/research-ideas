@@ -222,9 +222,11 @@ function welcomeView() {
     <div class="code-flow">
       <p><strong>Sign in once with a code.</strong> You'll stay signed in on this home-screen app afterwards.</p>
       <ol class="small">
-        <li>Tap <strong>Get a code</strong> and approve in Dropbox.</li>
-        <li>Copy the code Dropbox shows, then tap <strong>Done</strong> (top left) to come back here.</li>
-        <li>Paste it below and tap <strong>Sign in</strong>.</li>
+        <li>Tap <strong>Get a code</strong>. Dropbox opens, either on top of this app or in your browser (e.g. Chrome).</li>
+        <li>Tap <strong>Allow</strong>, then press and hold the code and tap <strong>Copy</strong>.</li>
+        <li>Come back to <strong>this</strong> app: tap <strong>Done</strong> (top left), or if Dropbox opened in your browser,
+          swipe up and switch back to the <strong>Research</strong> app. Don't paste it into a browser tab.</li>
+        <li>Paste the code below and tap <strong>Sign in</strong>.</li>
       </ol>
       <a class="btn primary big" id="getcode" target="_blank" rel="noopener" aria-disabled="true">Get a code</a>
       <input id="code" placeholder="Paste the code" autocomplete="off" autocapitalize="off" spellcheck="false">

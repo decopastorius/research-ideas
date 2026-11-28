@@ -327,6 +327,7 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   const authUrl = new URL(popup.url());
   check(authUrl.hostname === "www.dropbox.com" && !authUrl.searchParams.has("redirect_uri"), "code sign-in asks Dropbox to show a code");
   await popup.close();
+  await page.evaluate(() => localStorage.removeItem("rt.pkce")); // phone lost local storage while away
   await page.reload(); // iPhone may reload the app while you're in Dropbox
   await page.locator("#code").waitFor();
   await page.fill("#code", "TESTCODE");
