@@ -9,7 +9,9 @@ const LS_AUTH = "rt.auth";
 const LS_PKCE = "rt.pkce";
 
 export class OfflineError extends Error {}
-export class AuthError extends Error {}
+export class AuthError extends Error {
+  constructor(message, code = "") { super(message); this.code = code; }
+}
 export class ApiError extends Error {
   constructor(status, summary, body) {
     super(summary || `Dropbox error ${status}`);
@@ -89,7 +91,8 @@ export class Dropbox {
       throw new OfflineError("No connection");
     }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new AuthError(data.error_description || "Dropbox sign-in failed.");
+    if (res.status === 429 || res.status >= 500) throw new OfflineError(`Dropbox is busy (${res.status})`);
+    if (!res.ok) throw new AuthError(data.error_description || "Dropbox sign-in failed.", data.error || "");
     return data;
   }
 
@@ -112,7 +115,10 @@ export class Dropbox {
         }));
         this._storeToken(r);
       } catch (e) {
-        if (e instanceof AuthError) { this.signOut(); }
+        // Only forget the sign-in if Dropbox says it's no longer valid (e.g. the app was
+        // disconnected in Dropbox). Network trouble or a busy server must not sign you out.
+        if (e instanceof AuthError && e.code === "invalid_grant") this.signOut();
+        else if (e instanceof AuthError) throw new OfflineError(e.message);
         throw e;
       }
     }
@@ -179,6 +185,18 @@ export class Dropbox {
       arg: { path, mode: m, autorename: false, mute: true },
       data: new TextEncoder().encode(text),
     });
+  }
+
+  // Sub-folders directly inside `path` ("" is the top of the Dropbox).
+  async listFolders(path) {
+    let r = await this._call(`${API}/files/list_folder`, { json: { path, recursive: false } });
+    const entries = [...r.entries];
+    while (r.has_more) {
+      r = await this._call(`${API}/files/list_folder/continue`, { json: { cursor: r.cursor } });
+      entries.push(...r.entries);
+    }
+    return entries.filter((e) => e[".tag"] === "folder").map((e) => ({ name: e.name, path: e.path_display }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   remove(path) { return this._call(`${API}/files/delete_v2`, { json: { path } }); }

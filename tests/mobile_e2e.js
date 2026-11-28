@@ -13,6 +13,7 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
   "access-control-allow-methods": "POST, GET, OPTIONS", "access-control-expose-headers": "*" };
 
 let offline = false;
+let tokenMode = "ok"; // "busy": token renewal fails temporarily; "revoked": the user disconnected the app
 const calls = [];
 const disk = (p) => path.join(DBX, ...p.split("/").filter(Boolean));
 const rev = (file) => crypto.createHash("sha1").update(fs.readFileSync(file)).digest("hex").slice(0, 16);
@@ -27,11 +28,11 @@ const err = (summary) => ({ status: 409, headers: { ...CORS, "content-type": "ap
   body: JSON.stringify({ error_summary: summary, error: {} }) });
 const ok = (obj) => ({ status: 200, headers: { ...CORS, "content-type": "application/json" }, body: JSON.stringify(obj) });
 
-function walk(display, full, out) {
+function walk(display, full, out, recursive = true) {
   for (const name of fs.readdirSync(full)) {
     const d = `${display}/${name}`, f = path.join(full, name);
     out.push(meta(d, f));
-    if (fs.statSync(f).isDirectory()) walk(d, f, out);
+    if (recursive && fs.statSync(f).isDirectory()) walk(d, f, out);
   }
 }
 
@@ -48,16 +49,20 @@ async function dropbox(route) {
     if (p.get("grant_type") === "authorization_code" && (p.get("code") !== "TESTCODE" || !p.get("code_verifier"))) {
       return route.fulfill({ status: 400, headers: CORS, body: JSON.stringify({ error_description: "bad code" }) });
     }
+    if (p.get("grant_type") === "refresh_token" && tokenMode === "busy") return route.fulfill({ status: 503, headers: CORS, body: "busy" });
+    if (p.get("grant_type") === "refresh_token" && tokenMode === "revoked") {
+      return route.fulfill({ status: 400, headers: CORS, body: JSON.stringify({ error: "invalid_grant", error_description: "refresh token is invalid or revoked" }) });
+    }
     return route.fulfill(ok({ access_token: "AT", expires_in: 14400, refresh_token: "RT", account_id: "acc" }));
   }
   if (req.headers()["authorization"] !== "Bearer AT") return route.fulfill({ status: 401, headers: CORS, body: "unauthorized" });
   if (ep === "/2/users/get_current_account") return route.fulfill(ok({ name: { display_name: "Phone User" } }));
   if (ep === "/2/auth/token/revoke") return route.fulfill(ok({}));
   if (ep === "/2/files/list_folder") {
-    const { path: p } = JSON.parse(req.postData());
+    const { path: p, recursive } = JSON.parse(req.postData());
     if (!fs.existsSync(disk(p))) return route.fulfill(err("path/not_found/"));
     const entries = [];
-    walk(p, disk(p), entries);
+    walk(p, disk(p), entries, recursive !== false);
     return route.fulfill(ok({ entries, cursor: "c", has_more: false }));
   }
   if (ep === "/2/files/download") {
@@ -107,6 +112,9 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
     const u = new URL(route.request().url());
     check(u.searchParams.get("code_challenge_method") === "S256" && u.searchParams.get("token_access_type") === "offline",
       "authorize URL uses PKCE with offline access");
+    if (!u.searchParams.get("redirect_uri")) {
+      return route.fulfill({ status: 200, headers: { "content-type": "text/html" }, body: "<p>Your code: TESTCODE</p>" });
+    }
     const back = `${u.searchParams.get("redirect_uri")}?code=TESTCODE&state=${u.searchParams.get("state")}`;
     // A redirect from a mocked response isn't re-routed, so navigate back from a page instead.
     route.fulfill({ status: 200, headers: { "content-type": "text/html" }, body: `<script>location.replace(${JSON.stringify(back)})</script>` });
@@ -219,10 +227,14 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   check(await page.locator("#results .line", { hasText: "Coffee with Maria" }).count() === 1, "search finds the discussion");
 
   // 9b. Point the app at existing folders (/Projetos/Current + /Finished) and add old projects
-  await page.goto(APP + "#/settings");
-  await page.fill('textarea[name="roots"]', "/Projetos/Current\n/Projetos/Finished");
-  await page.click("#setform button.primary");
+  await page.goto(APP + "#/folders");
+  await page.locator(".line", { hasText: "Projetos" }).click();
+  await page.locator("#usesubs").waitFor();
+  await shot("m-folders");
+  await page.click("#usesubs");
   await page.locator(".capture").waitFor();
+  check(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("rt.settings")).roots)) === '["/Projetos/Current","/Projetos/Finished"]',
+    "folder picker saves Current and Finished as project folders");
   await page.locator('a[href="#/adopt"]', { hasText: "(2)" }).click();
   await page.locator("#adoptform").waitFor();
   check(await page.locator('select[name="stage-1"]').inputValue() === "published", "Finished folders default to 'published'");
@@ -237,6 +249,44 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator("details#papers").waitFor();
   check((await page.locator("details#papers .count").textContent()) === "0", "old project's own notes not mistaken for papers");
   check(await page.locator('a[href*="dropbox.com/home/Projetos/Current/Old%20cohort%20study"]').count() === 1, "link to open the folder in Dropbox");
+
+  // 9c. Staying signed in
+  const expireToken = () => page.evaluate(() => {
+    const a = JSON.parse(localStorage.getItem("rt.auth")); a.expires_at = 0; localStorage.setItem("rt.auth", JSON.stringify(a));
+  });
+  await expireToken();
+  await page.goto(APP + "#/");
+  await page.reload();
+  await page.locator(".capture").waitFor();
+  check(await page.locator("#signin").count() === 0, "reopening the app renews the sign-in without asking");
+  tokenMode = "busy";
+  await expireToken();
+  await page.reload();
+  await page.locator(".capture").waitFor();
+  check(await page.locator("#signin").count() === 0, "a temporary Dropbox failure does not sign you out");
+  check(await page.evaluate(() => !!JSON.parse(localStorage.getItem("rt.auth")).refresh_token), "sign-in kept on the phone");
+  tokenMode = "revoked";
+  await expireToken();
+  await page.reload();
+  await page.locator("#signin, #getcode").first().waitFor();
+  check(true, "disconnecting the app in Dropbox returns to the sign-in screen");
+  tokenMode = "ok";
+
+  // 9d. Home-screen app: sign in with a code, and it sticks
+  await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+  await page.reload();
+  await page.locator("#getcode").waitFor();
+  check(await page.locator("text=Sign in once with a code").count() === 1, "home-screen app leads with code sign-in");
+  const [popup] = await Promise.all([ctx.waitForEvent("page"), page.click("#getcode")]);
+  const authUrl = new URL(popup.url());
+  check(authUrl.hostname === "www.dropbox.com" && !authUrl.searchParams.has("redirect_uri"), "code sign-in asks Dropbox to show a code");
+  await popup.close();
+  await page.fill("#code", "TESTCODE");
+  await page.click("#usecode");
+  await page.locator(".capture").waitFor();
+  await page.reload();
+  await page.locator(".capture").waitFor();
+  check(await page.locator("#getcode").count() === 0, "still signed in after reopening the home-screen app");
 
   // 10. Layout: no sideways scrolling on a phone
   for (const h of ["#/", "#/p/statin-use-and-dementia-risk", "#/inbox", "#/settings"]) {

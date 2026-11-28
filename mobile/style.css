@@ -145,3 +145,7 @@ details.summary p { white-space: pre-wrap; margin: .5rem 0 0; }
 #sform input { margin-bottom: 12px; }
 
 .check-label.folder { font-weight: 400; padding: 6px 0; border-top: 1px solid var(--line); margin: 0; }
+.code-flow ol { padding-left: 1.2rem; margin: .4rem 0 .6rem; }
+.code-flow ol li { margin-bottom: .2rem; }
+.pick-actions { display: grid; gap: 8px; margin-bottom: 12px; }
+.crumbs { margin-bottom: 4px; overflow-wrap: anywhere; }

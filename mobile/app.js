@@ -23,7 +23,9 @@ function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(valu
 
 function loadSettings() {
   const s = lsGet(LS_SETTINGS, {});
-  return { appKey: s.appKey || DROPBOX_APP_KEY || "", roots: s.roots && s.roots.length ? s.roots : DEFAULT_ROOTS, name: s.name || "" };
+  // "/Research Projects" was the built-in default before; treat it as "not chosen" so the current default applies.
+  const chosen = s.roots && s.roots.length && !(s.roots.length === 1 && s.roots[0] === "/Research Projects");
+  return { appKey: s.appKey || DROPBOX_APP_KEY || "", roots: chosen ? s.roots : DEFAULT_ROOTS, name: s.name || "" };
 }
 
 let settings = loadSettings();
@@ -43,9 +45,15 @@ function toast(msg, { link = null, linkText = "", error = false, ms = 4000 } = {
 }
 
 function showError(e) {
-  console.error(e);
+  // Expected situations (signed out, conflicts, view-only folders) are shown to the user, not logged as errors.
+  if (!(e instanceof AuthError || e instanceof ConflictError || e instanceof ReadOnlyError || e instanceof OfflineError)) console.error(e);
   if (e instanceof ConflictError || e instanceof ReadOnlyError) toast(e.message, { error: true, ms: 7000 });
-  else if (e instanceof AuthError) { toast("Please sign in to Dropbox again.", { error: true }); route(); }
+  else if (e instanceof OfflineError) toast("You're offline. Changes are saved on the phone and will sync later.");
+  else if (e instanceof AuthError) {
+    if (dbx && !dbx.signedIn) { repo = null; renderStatus(); }
+    toast("Please sign in to Dropbox again.", { error: true });
+    route();
+  }
   else toast(`Something went wrong: ${e.message}`, { error: true, ms: 7000 });
 }
 
@@ -78,7 +86,11 @@ function setActiveTab(name) {
 
 // ------------------------------------------------------------------ startup & sign-in
 
+const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
 async function start() {
+  // Ask the browser not to clear this app's storage (keeps you signed in and the offline copy).
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if (!window.isSecureContext || !crypto.subtle) {
     view.innerHTML = `<section class="card warn"><h1>Needs a secure address</h1>
       <p>Open this page over <strong>https://</strong> (or on localhost). Browsers only allow secure sign-in there.</p></section>`;
@@ -97,8 +109,10 @@ async function start() {
   }
   await connect();
   window.addEventListener("hashchange", route);
-  window.addEventListener("online", () => repo && repo.sync().then(route));
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && repo) repo.sync().then(rerenderIfIdle); });
+  window.addEventListener("online", () => repo && repo.sync().then(route).catch(showError));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && repo) repo.sync().then(rerenderIfIdle).catch(showError);
+  });
   route();
 }
 
@@ -145,14 +159,27 @@ function welcomeView() {
     ${needsKey ? `
       <label>Dropbox app key <span class="muted">from the app you registered at dropbox.com/developers (see the README)</span>
         <input id="appkey" autocomplete="off" autocapitalize="off" spellcheck="false"></label>` : ""}
+    ${standalone() ? `
+    <div class="code-flow">
+      <p><strong>Sign in once with a code.</strong> You'll stay signed in on this home-screen app afterwards.</p>
+      <ol class="small">
+        <li>Tap <strong>Get a code</strong> and approve in Dropbox.</li>
+        <li>Copy the code Dropbox shows, then tap <strong>Done</strong> (top left) to come back here.</li>
+        <li>Paste it below and tap <strong>Sign in</strong>.</li>
+      </ol>
+      <button class="btn primary big" id="getcode">Get a code</button>
+      <input id="code" placeholder="Paste the code" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn primary big" id="usecode">Sign in</button>
+      <details><summary class="small">Other way: connect directly</summary><button class="btn" id="signin">Connect Dropbox</button></details>
+    </div>` : `
     <button class="btn primary big" id="signin">Connect Dropbox</button>
     <details class="code-flow">
-      <summary>Using the home-screen app on iPhone? Sign in with a code instead</summary>
+      <summary>Sign-in not sticking? Sign in with a code instead</summary>
       <p class="muted">Tap “Get a code”, approve in Dropbox, copy the code it shows, then paste it here.</p>
       <button class="btn" id="getcode">Get a code</button>
       <input id="code" placeholder="Paste the code" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn primary" id="usecode">Sign in</button>
-    </details>
+    </details>`}
   </section>`;
   const keyInput = document.getElementById("appkey");
   const ensureKey = () => {
@@ -194,6 +221,7 @@ async function route() {
     if (parts[0] === "settings") return settingsView();
     if (parts[0] === "new-project") return newProjectView();
     if (parts[0] === "adopt") return adoptView();
+    if (parts[0] === "folders") return await foldersView(q.get("path") || "");
     if (parts[0] === "p" && parts.length === 2) return await projectView(parts[1]);
     if (parts[0] === "p" && parts[2] === "timeline") return await timelineView(parts[1]);
     if (parts[0] === "p" && parts.length === 4) return await itemView(parts[1], parts[2], parts[3]);
@@ -262,7 +290,8 @@ async function homeView() {
   const { deadlines, actions, today } = await dashboardData(projects);
   if (seq !== routeSeq) return;
   const missing = repo.missingRoots.length
-    ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}. Check <a href="#/settings">Settings</a>.</div>` : "";
+    ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}.
+      <a class="btn primary" href="#/folders">Choose your project folders</a></div>` : "";
 
   view.innerHTML = `
   ${missing}
@@ -639,6 +668,51 @@ function newProjectView() {
   };
 }
 
+// ------------------------------------------------------------------ folder picker
+
+function saveRoots(roots) {
+  settings.roots = roots;
+  lsSet(LS_SETTINGS, settings);
+}
+
+async function foldersView(path) {
+  setActiveTab("settings");
+  const seq = ++routeSeq;
+  view.innerHTML = `<p class="muted loading">Loading folders…</p>`;
+  let folders;
+  try { folders = await dbx.listFolders(path); } catch (e) {
+    if (e instanceof OfflineError) { view.innerHTML = `<section class="card warn">You're offline. Connect to choose folders.</section>`; return; }
+    throw e;
+  }
+  if (seq !== routeSeq) return;
+  const crumbs = path.split("/").filter(Boolean);
+  const up = crumbs.length ? "/" + crumbs.slice(0, -1).join("/") : null;
+  view.innerHTML = `
+  <h1>Choose project folders</h1>
+  <p class="muted">Tap through your Dropbox to the folder that holds your projects (one sub-folder per project), then tap <strong>Use this folder</strong>.
+    If your projects are split across sub-folders (e.g. Current and Finished), open the parent and tap <strong>Use its sub-folders</strong>.</p>
+  <section class="card">
+    <div class="crumbs small"><a href="#/folders">Dropbox</a>${crumbs.map((c, i) => ` › <a href="#/folders?path=${enc("/" + crumbs.slice(0, i + 1).join("/"))}">${h(c)}</a>`).join("")}</div>
+    ${up !== null ? `<a class="line" href="#/folders?path=${enc(up === "/" ? "" : up)}">‹ Back</a>` : ""}
+    ${folders.map((f) => `<a class="line" href="#/folders?path=${enc(f.path)}"><span>📁 ${h(f.name)}</span></a>`).join("") || `<p class="muted small">No sub-folders here.</p>`}
+  </section>
+  ${path ? `<div class="pick-actions">
+    <button class="btn primary big" id="usethis">Use this folder</button>
+    ${folders.length ? `<button class="btn big" id="usesubs">Use its sub-folders (${folders.slice(0, 3).map((f) => h(f.name)).join(", ")}${folders.length > 3 ? "…" : ""})</button>` : ""}
+  </div>` : ""}
+  <p class="muted small">Currently using: ${settings.roots.map((r) => `<code>${h(r)}</code>`).join(", ")}</p>`;
+  const done = async (roots, label) => {
+    saveRoots(roots);
+    await connect();
+    toast(`Now using ${label}.`);
+    go("#/");
+  };
+  const usethis = document.getElementById("usethis");
+  if (usethis) usethis.onclick = () => done([path], path);
+  const usesubs = document.getElementById("usesubs");
+  if (usesubs) usesubs.onclick = () => done(folders.map((f) => f.path), `${folders.length} folders in ${path}`);
+}
+
 // ------------------------------------------------------------------ existing folders
 
 // Folders under e.g. ".../Finished" probably hold completed work.
@@ -788,7 +862,7 @@ function settingsView() {
     <label>Your name <span class="muted small">shown on timeline entries</span><input name="name" value="${h(settings.name)}"></label>
     <label>Project folders in Dropbox <span class="muted small">one per line, e.g. /Research Projects. New projects go in the first.</span>
       <textarea name="roots" rows="3" autocapitalize="off" spellcheck="false">${h(settings.roots.join("\n"))}</textarea></label>
-    <button class="btn primary">Save</button>
+    <div class="row-inline"><button class="btn primary">Save</button><a class="btn" href="#/folders">Choose folders…</a></div>
   </form>
   <section class="card">
     <h2>Sync</h2>
