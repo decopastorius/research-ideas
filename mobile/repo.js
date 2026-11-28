@@ -114,7 +114,7 @@ export class Repo {
           try {
             entries = await this.dbx.listAll(root);
           } catch (e) {
-            if (e instanceof ApiError && e.status === 409) { this.missingRoots.push(root); continue; }
+            if (e instanceof ApiError && e.status === 409) { this.missingRoots.push(root); this.missingReason = e.summary; continue; }
             throw e;
           }
           for (const e of entries) {

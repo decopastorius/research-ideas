@@ -291,6 +291,7 @@ async function homeView() {
   if (seq !== routeSeq) return;
   const missing = repo.missingRoots.length
     ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}.
+      <span class="muted small">(Dropbox says: ${h(repo.missingReason || "not found")})</span>
       <a class="btn primary" href="#/folders">Choose your project folders</a></div>` : "";
 
   view.innerHTML = `
@@ -694,7 +695,9 @@ async function foldersView(path) {
   <section class="card">
     <div class="crumbs small"><a href="#/folders">Dropbox</a>${crumbs.map((c, i) => ` › <a href="#/folders?path=${enc("/" + crumbs.slice(0, i + 1).join("/"))}">${h(c)}</a>`).join("")}</div>
     ${up !== null ? `<a class="line" href="#/folders?path=${enc(up === "/" ? "" : up)}">‹ Back</a>` : ""}
-    ${folders.map((f) => `<a class="line" href="#/folders?path=${enc(f.path)}"><span>📁 ${h(f.name)}</span></a>`).join("") || `<p class="muted small">No sub-folders here.</p>`}
+    ${folders.map((f) => `<a class="line" href="#/folders?path=${enc(f.path)}"><span>📁 ${h(f.name)}</span></a>`).join("") || (path ? `<p class="muted small">No sub-folders here.</p>` :
+      `<p class="small"><strong>No folders visible.</strong> The Dropbox app was probably created with “App folder” access, which only sees its own folder.
+       Create a new app at dropbox.com/developers with <strong>Full Dropbox</strong> access (see the README) and use its App key.</p>`)}
   </section>
   ${path ? `<div class="pick-actions">
     <button class="btn primary big" id="usethis">Use this folder</button>
