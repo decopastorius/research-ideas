@@ -16,6 +16,12 @@
 </a>
 {% endif %}
 
+{% if candidates %}
+<a class="flash inbox-banner" href="{{ url_for('views.adopt') }}">
+  <strong>{{ candidates }} existing folder{{ 's' if candidates != 1 }}</strong> in your project folders aren't tracked yet. Add them →
+</a>
+{% endif %}
+
 {% if not projects %}
 <section class="card empty">
   <h2>{% if tag %}No ideas tagged “{{ tag }}”{% else %}No research ideas yet{% endif %}</h2>

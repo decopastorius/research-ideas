@@ -376,3 +376,28 @@ def test_phone_readable_summaries(env):
     c.get("/")
     dash = (root / "_Dashboard.md").read_text()
     assert "Renew REB" in dash and "### Active" not in dash and "### Seed" in dash
+
+
+def test_adopt_existing_folders(tmp_path):
+    base = tmp_path / "Dropbox" / "Projetos"
+    current, finished = base / "Current", base / "Finished"
+    for d in (current / "Old cohort study" / "Papers", finished / "Thesis chapter 2"):
+        d.mkdir(parents=True)
+    # An old project's own notes file in a folder whose name matches a section: must be ignored.
+    (current / "Old cohort study" / "Papers" / "reading notes.md").write_text("My own notes, not front matter")
+    (current / "Old cohort study" / "data.csv").write_text("a,b\n")
+    app, _ = make_app(tmp_path, roots=[str(current), str(finished)])
+    c = Client(app)
+    page = c.text("/")
+    assert "2 existing folders" in page
+    form = c.text("/adopt")
+    assert "Old cohort study" in form and "Thesis chapter 2" in form
+    assert re.search(r'name="stage-1">.*?<option selected>published', form, re.S)  # Finished → published
+    c.post("/adopt", {"f": ["0", "1"], "stage-0": "active", "stage-1": "published"})
+    assert (current / "Old cohort study" / "project.md").exists()
+    assert (current / "Old cohort study" / "data.csv").read_text() == "a,b\n"
+    assert (current / "Old cohort study" / "Papers" / "reading notes.md").exists()
+    page = c.text("/p/Old cohort study")
+    assert "Old cohort study" in page and "My own notes" not in page
+    assert "published" in (finished / "Thesis chapter 2" / "project.md").read_text()
+    assert "existing folder" not in c.text("/")

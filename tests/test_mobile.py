@@ -44,6 +44,10 @@ def test_mobile_end_to_end(tmp_path):
           "status: read\nrelevance: high\n---\n")
     write(str(root / "Inbox" / "Text file.txt"), "paper: 10.1001/jamaneurol.2022.0123\nRecommended by Maria\n")
     write(str(root / "Inbox" / "_How to add notes from your phone.txt"), "help")
+    # Existing projects in the user's own structure, from before the app.
+    write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "data.csv"), "a,b\n")
+    write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "Papers" / "reading notes.md"), "My own notes")
+    os.makedirs(dbx / "Projetos" / "Finished" / "Thesis chapter 2")
 
     shots = os.environ.get("MOBILE_SCREENSHOTS") or str(tmp_path / "shots")
     os.makedirs(shots, exist_ok=True)
@@ -73,3 +77,7 @@ def test_mobile_end_to_end(tmp_path):
     assert new and new["summary"] == "Use long-term care data." and new["status"] == "seed"
     assert not (root / "Inbox" / "Text file.txt").exists()
     assert (root / "Inbox" / "_How to add notes from your phone.txt").exists()
+    old = Store([str(dbx / "Projetos" / "Current"), str(dbx / "Projetos" / "Finished")])
+    adopted = {p["title"]: p["status"] for p in old.projects()}
+    assert adopted == {"Old cohort study": "active", "Thesis chapter 2": "published"}
+    assert old.items(old.project("Old cohort study"), "papers") == []

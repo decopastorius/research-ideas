@@ -218,6 +218,26 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator("#results .line").first().waitFor();
   check(await page.locator("#results .line", { hasText: "Coffee with Maria" }).count() === 1, "search finds the discussion");
 
+  // 9b. Point the app at existing folders (/Projetos/Current + /Finished) and add old projects
+  await page.goto(APP + "#/settings");
+  await page.fill('textarea[name="roots"]', "/Projetos/Current\n/Projetos/Finished");
+  await page.click("#setform button.primary");
+  await page.locator(".capture").waitFor();
+  await page.locator('a[href="#/adopt"]', { hasText: "(2)" }).click();
+  await page.locator("#adoptform").waitFor();
+  check(await page.locator('select[name="stage-1"]').inputValue() === "published", "Finished folders default to 'published'");
+  await page.locator("input.all").first().check();
+  await page.locator("input.all").nth(1).check();
+  await shot("m-adopt");
+  await page.click("#adoptbtn");
+  await page.locator(".line", { hasText: "Old cohort study" }).waitFor();
+  check(fs.existsSync(disk("/Projetos/Current/Old cohort study/project.md")), "old project adopted with a project.md");
+  check(read("/Projetos/Current/Old cohort study/data.csv") === "a,b\n", "old project's own files untouched");
+  await page.locator(".line", { hasText: "Old cohort study" }).click();
+  await page.locator("details#papers").waitFor();
+  check((await page.locator("details#papers .count").textContent()) === "0", "old project's own notes not mistaken for papers");
+  check(await page.locator('a[href*="dropbox.com/home/Projetos/Current/Old%20cohort%20study"]').count() === 1, "link to open the folder in Dropbox");
+
   // 10. Layout: no sideways scrolling on a phone
   for (const h of ["#/", "#/p/statin-use-and-dementia-risk", "#/inbox", "#/settings"]) {
     await page.goto(APP + h);

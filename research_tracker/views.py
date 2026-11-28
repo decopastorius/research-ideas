@@ -188,7 +188,7 @@ def dashboard():
     return render_template(
         "dashboard.html", pipeline=pipeline, statuses=PROJECT_STATUSES, projects=projects,
         deadlines=deadlines, actions=actions[:25], recent=recent[:10], today=today(),
-        tag=tag, all_tags=all_tags, notes=notes,
+        tag=tag, all_tags=all_tags, notes=notes, candidates=len(store.candidate_folders()),
     )
 
 
@@ -476,6 +476,32 @@ def import_ris(key):
         flash(f"Imported {added} paper{'s' if added != 1 else ''}"
               + (f"; skipped {skipped} already in this project." if skipped else "."))
     return redirect(url_for("views.project", key=key) + "#papers")
+
+
+# --------------------------------------------------------------------------- existing folders
+
+def default_stage(root):
+    """Folders under e.g. '.../Finished' probably hold completed work."""
+    name = os.path.basename(os.path.normpath(root))
+    return "published" if re.search(r"finish|finaliz|conclu|complet|done|archiv|encerr|old|past", name, re.I) else "active"
+
+
+@bp.route("/adopt", methods=("GET", "POST"))
+def adopt():
+    folders = g.store.candidate_folders()
+    if request.method == "POST":
+        chosen = set(request.form.getlist("f"))
+        added = 0
+        for i, f in enumerate(folders):
+            if str(i) in chosen:
+                stage = request.form.get(f"stage-{g.store.roots.index(f['root'])}", default_stage(f["root"]))
+                g.store.adopt_folder(f["path"], stage)
+                added += 1
+        flash(f"Added {added} project{'s' if added != 1 else ''}." if added else "No folders selected.")
+        return redirect(url_for("views.dashboard") if added else url_for("views.adopt"))
+    groups = [(i, r, default_stage(r), [(n, f) for n, f in enumerate(folders) if f["root"] == r])
+              for i, r in enumerate(g.store.roots)]
+    return render_template("adopt.html", groups=[gr for gr in groups if gr[3]], statuses=PROJECT_STATUSES)
 
 
 # --------------------------------------------------------------------------- inbox

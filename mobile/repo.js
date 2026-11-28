@@ -328,6 +328,31 @@ export class Repo {
     await this._write(ent.path, renderDoc(meta, SCHEMA.project_fields, { summary }), { rev: ent.rev });
   }
 
+  // Folders directly inside a project folder setting that aren't projects yet
+  // (e.g. projects from before you used Research Tracker).
+  candidateFolders() {
+    const projectDirs = new Set(this.projectRefs().map((p) => p.dirLower));
+    const out = [];
+    for (const root of this.roots) {
+      const r = root.toLowerCase();
+      for (const [lower, ent] of this.entries) {
+        if (!ent.folder || parent(lower) !== r) continue;
+        const name = basename(ent.path);
+        if (name.startsWith(".") || name.startsWith("_") || name.toLowerCase() === INBOX || projectDirs.has(lower)) continue;
+        if (this.entries.has(`${lower}/${PROJECT_FILE}`)) continue;
+        out.push({ root, name, path: ent.path, lower });
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  // Adds only a project.md to the folder; nothing else in it is touched.
+  async adoptFolder(folder, status) {
+    if (!SCHEMA.project_statuses.includes(status)) status = "active";
+    const meta = { title: folder.name, status, tags: "", created: nowIso() };
+    await this._write(`${folder.path}/${PROJECT_FILE}`, renderDoc(meta, SCHEMA.project_fields, { summary: "" }), "add");
+  }
+
   conflicts(proj) {
     return [...this.entries.entries()]
       .filter(([l, e]) => l.startsWith(proj.dirLower + "/") && !e.folder && CONFLICT_RE.test(basename(l)) && !basename(l).startsWith("_"))
@@ -358,6 +383,7 @@ export class Repo {
       const text = await this.read(lower);
       if (text === null) return null;
       const { meta, sections } = parseDoc(text, bodyFields(ent));
+      if (!meta.id && !meta.created) return null; // not one of ours (e.g. a note in an old project's own "Papers" folder)
       const item = decode(meta, sections, ent);
       item.id = item.id || basename(lower).replace(/\.md$/, "");
       item._file = lower;

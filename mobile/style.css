@@ -143,3 +143,5 @@ details.summary p { white-space: pre-wrap; margin: .5rem 0 0; }
 .toast a { color: inherit; font-weight: 700; text-decoration: underline; }
 
 #sform input { margin-bottom: 12px; }
+
+.check-label.folder { font-weight: 400; padding: 6px 0; border-top: 1px solid var(--line); margin: 0; }

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Add existing folders · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Add existing folders</h1>
+  <p class="muted">Tick the folders to track as projects. Each gets one small file, <code>project.md</code>.
+    Nothing else in the folder is moved, renamed or changed. You can add notes, papers and actions to it afterwards.</p>
+  {% if groups %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for ri, root, stage, folders in groups %}
+    <h2><code>{{ root }}</code></h2>
+    <label>Stage for these
+      <select name="stage-{{ ri }}">{% for s in statuses %}<option {{ 'selected' if s == stage }}>{{ s }}</option>{% endfor %}</select></label>
+    {% for n, f in folders %}
+    <label class="check-label"><input type="checkbox" name="f" value="{{ n }}"> {{ f['name'] }}</label>
+    {% endfor %}
+    {% endfor %}
+    <button class="btn primary">Add selected</button>
+  </form>
+  {% else %}
+  <p class="muted">Every folder in your project folders is already a project.</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -193,6 +193,7 @@ async function route() {
     if (parts[0] === "search") return await searchView(q.get("q") || "");
     if (parts[0] === "settings") return settingsView();
     if (parts[0] === "new-project") return newProjectView();
+    if (parts[0] === "adopt") return adoptView();
     if (parts[0] === "p" && parts.length === 2) return await projectView(parts[1]);
     if (parts[0] === "p" && parts[2] === "timeline") return await timelineView(parts[1]);
     if (parts[0] === "p" && parts.length === 4) return await itemView(parts[1], parts[2], parts[3]);
@@ -255,6 +256,7 @@ async function homeView() {
   const seq = ++routeSeq;
   const projects = (await repo.projects()).sort((a, b) => (a.updated < b.updated ? 1 : -1));
   const noteCount = repo.noteFiles().length;
+  const candidates = repo.candidateFolders().length;
   const writable = projects;
   const last = lsGet(LS_LAST_PROJECT, "");
   const { deadlines, actions, today } = await dashboardData(projects);
@@ -298,6 +300,7 @@ async function homeView() {
           <br><span class="muted">${[p.openHyps ? `${p.openHyps} open hyp.` : "", p.openActions ? `${p.openActions} to do` : ""].filter(Boolean).join(" · ") || h(short(p.summary, 70))}</span></span></a>`).join("")}`).join("")
       : `<p class="muted">No projects found in ${settings.roots.map((r) => `<code>${h(r)}</code>`).join(", ")}.</p>`}
     <a class="btn" href="#/new-project">+ New research idea</a>
+    ${candidates ? `<a class="btn" href="#/adopt">Add existing folders (${candidates})</a>` : ""}
   </section>`;
 
   bindActionToggles();
@@ -408,6 +411,7 @@ async function projectView(key) {
       ${SCHEMA.project_statuses.map((s) => `<option ${s === proj.status ? "selected" : ""}>${s}</option>`).join("")}
     </select>
     ${proj.tags.split(",").filter((t) => t.trim()).map((t) => `<span class="tag">${h(t.trim())}</span>`).join("")}
+    <a class="small" href="https://www.dropbox.com/home${proj.dir.split("/").map(enc).join("/")}" target="_blank" rel="noopener">Open folder in Dropbox ↗</a>
   </div>
   ${conflicts.length ? `<div class="card warn"><strong>Conflicting edits.</strong> Dropbox kept two versions of: ${conflicts.map((c) => `<code>${h(c)}</code>`).join(", ")}. Merge them on your computer.</div>` : ""}
   ${proj.summary ? `<details class="card summary" ${proj.summary.length < 240 ? "open" : ""}><summary>Summary</summary><p>${h(proj.summary)}</p></details>` : ""}
@@ -632,6 +636,60 @@ function newProjectView() {
       if (pre) { await repo.consumeNote(pre.token); state.pendingNote = null; }
       go(`#/p/${enc(p.key)}`);
     } catch (e) { showError(e); }
+  };
+}
+
+// ------------------------------------------------------------------ existing folders
+
+// Folders under e.g. ".../Finished" probably hold completed work.
+const defaultStage = (root) => (/finish|finaliz|conclu|complet|done|archiv|encerr|old|past/i.test(root) ? "published" : "active");
+
+function adoptView() {
+  setActiveTab("home");
+  routeSeq++;
+  const folders = repo.candidateFolders();
+  const roots = [...new Set(folders.map((f) => f.root))];
+  view.innerHTML = `
+  <a class="back" href="#/">‹ All projects</a>
+  <h1>Add existing folders</h1>
+  <p class="muted">Tick the folders to track as projects. Each gets one small file, <code>project.md</code>.
+    Nothing else in the folder is moved, renamed or changed. You can add notes, papers and actions to it afterwards.</p>
+  ${folders.length ? `<form id="adoptform">
+    ${roots.map((r, ri) => `<section class="card">
+      <h2>${h(r)}</h2>
+      <label>Stage for these <select name="stage-${ri}">${SCHEMA.project_statuses.map((s) => `<option ${s === defaultStage(r) ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+      <label class="check-label"><input type="checkbox" class="all" data-ri="${ri}"> <strong>Select all</strong></label>
+      ${folders.map((f, i) => f.root === r ? `<label class="check-label folder"><input type="checkbox" name="f" value="${i}" data-ri="${ri}"> ${h(f.name)}</label>` : "").join("")}
+    </section>`).join("")}
+    <button class="btn primary big" id="adoptbtn" disabled>Add selected</button>
+  </form>` : `<section class="card"><p class="muted">Every folder in your project folders is already a project.</p></section>`}`;
+  const form = document.getElementById("adoptform");
+  if (!form) return;
+  const btn = document.getElementById("adoptbtn");
+  const update = () => {
+    const n = form.querySelectorAll('input[name="f"]:checked').length;
+    btn.disabled = !n;
+    btn.textContent = n ? `Add ${n} folder${n > 1 ? "s" : ""}` : "Add selected";
+  };
+  form.querySelectorAll("input.all").forEach((a) => (a.onchange = () => {
+    form.querySelectorAll(`input[name="f"][data-ri="${a.dataset.ri}"]`).forEach((c) => (c.checked = a.checked));
+    update();
+  }));
+  form.querySelectorAll('input[name="f"]').forEach((c) => (c.onchange = update));
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const chosen = [...form.querySelectorAll('input[name="f"]:checked')];
+    btn.disabled = true;
+    let done = 0;
+    try {
+      for (const c of chosen) {
+        const stage = form.elements[`stage-${c.dataset.ri}`].value;
+        await repo.adoptFolder(folders[Number(c.value)], stage);
+        btn.textContent = `Adding… ${++done}/${chosen.length}`;
+      }
+      toast(`Added ${done} project${done > 1 ? "s" : ""}.`);
+      go("#/");
+    } catch (e) { showError(e); adoptView(); }
   };
 }
 

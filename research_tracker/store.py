@@ -189,6 +189,31 @@ class Store:
                         pass
         return datetime.fromtimestamp(latest).isoformat(timespec="seconds") if latest else ""
 
+    def candidate_folders(self):
+        """Folders directly inside a project folder setting that aren't projects yet,
+        e.g. existing projects from before you used Research Tracker."""
+        known = {p["path"] for p in self.projects()}
+        out = []
+        for root in self.roots:
+            try:
+                entries = sorted(os.scandir(root), key=lambda e: e.name.lower())
+            except OSError:
+                continue
+            for e in entries:
+                if (e.is_dir() and not e.name.startswith((".", "_")) and e.name.lower() != "inbox"
+                        and e.path not in known and not os.path.isfile(os.path.join(e.path, PROJECT_FILE))):
+                    out.append({"root": root, "name": e.name, "path": e.path})
+        return out
+
+    def adopt_folder(self, path, status):
+        """Make an existing folder a project by adding only a project.md; nothing else changes."""
+        target = os.path.join(path, PROJECT_FILE)
+        if os.path.exists(target):
+            return
+        meta = {"title": os.path.basename(path), "status": status if status in PROJECT_STATUSES else "active",
+                "tags": "", "created": now()}
+        write_atomic(target, render_doc(meta, PROJECT_FIELDS, {"summary": ""}))
+
     def create_project(self, title, summary="", status="seed", tags=""):
         root = self.roots[0]
         base = slugify(title) or "project"
@@ -240,6 +265,8 @@ class Store:
                     meta, sections = parse_doc(f.read(), ent.body_fields())
             except (OSError, UnicodeDecodeError):
                 continue
+            if not meta.get("id") and not meta.get("created"):
+                continue  # not one of ours (e.g. a note in an old project's own "Papers" folder)
             item = decode(meta, sections, ent)
             item["id"] = item["id"] or os.path.basename(path)[:-3]
             item["_path"] = path
