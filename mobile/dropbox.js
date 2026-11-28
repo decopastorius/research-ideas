@@ -200,9 +200,12 @@ export class Dropbox {
 
   account() { return this._call(`${API}/users/get_current_account`); }
 
-  // All entries under `path`, following pagination.
-  async listAll(path) {
-    let r = await this._call(`${API}/files/list_folder`, { json: { path, recursive: true, include_deleted: false } });
+  // All entries under `path` (recursive), following pagination.
+  listAll(path) { return this.listEntries(path, true); }
+
+  // Entries in `path`; with recursive=false only its direct contents.
+  async listEntries(path, recursive = false) {
+    let r = await this._call(`${API}/files/list_folder`, { json: { path, recursive, include_deleted: false } });
     const entries = [...r.entries];
     while (r.has_more) {
       r = await this._call(`${API}/files/list_folder/continue`, { json: { cursor: r.cursor } });

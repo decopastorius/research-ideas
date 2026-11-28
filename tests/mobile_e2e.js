@@ -13,6 +13,7 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
   "access-control-allow-methods": "POST, GET, OPTIONS", "access-control-expose-headers": "*" };
 
 let offline = false;
+const listed = []; // every folder listing the app asked for
 let tokenMode = "ok";
 let lastChallenge = null; // PKCE: the verifier sent at the end must match the challenge sent at the start // "busy": token renewal fails temporarily; "revoked": the user disconnected the app
 const calls = [];
@@ -62,6 +63,7 @@ async function dropbox(route) {
   if (ep === "/2/auth/token/revoke") return route.fulfill(ok({}));
   if (ep === "/2/files/list_folder") {
     const { path: p, recursive } = JSON.parse(req.postData());
+    listed.push({ path: p, recursive });
     if (!fs.existsSync(disk(p))) return route.fulfill(err("path/not_found/"));
     const entries = [];
     walk(p, disk(p), entries, recursive !== false);
@@ -288,6 +290,8 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator(".line", { hasText: "Old cohort study" }).waitFor();
   check(fs.existsSync(disk("/Projetos/Current/Old cohort study/project.md")), "old project adopted with a project.md");
   check(read("/Projetos/Current/Old cohort study/data.csv") === "a,b\n", "old project's own files untouched");
+  check(!listed.some((l) => l.recursive !== false && /\/(Old cohort study|Projetos\/Current)$|raw-data/i.test(l.path)),
+    "old projects' own folders are never listed in full");
   await page.locator(".line", { hasText: "Old cohort study" }).click();
   await page.locator("details#papers").waitFor();
   check((await page.locator("details#papers .count").textContent()) === "0", "old project's own notes not mistaken for papers");

@@ -195,8 +195,18 @@ async function connect() {
       repo.user = settings.name;
     } catch { /* offline; ask later */ }
   }
+  if (!repo.lastSync) {
+    // First time on this device: show progress while reading the project folders.
+    view.innerHTML = `<section class="card loading-card"><h2>Reading your Dropbox…</h2>
+      <p class="muted" id="sync-progress">Looking in ${settings.roots.map((r) => `<code>${h(r)}</code>`).join(" and ")}</p>
+      <p class="muted small">Only the app's own files are read; this happens once, later visits open instantly.</p></section>`;
+    repo.onProgress = (done, total) => {
+      const el = document.getElementById("sync-progress");
+      if (el && total) el.textContent = `Checked ${done} of ${total} folders`;
+    };
+  }
   const first = repo.sync().catch(showError);
-  if (!repo.lastSync) await first; // nothing cached yet: wait for the first listing
+  if (!repo.lastSync) { await first; repo.onProgress = () => {}; } // nothing cached yet: wait for the first listing
   else first.then(rerenderIfIdle);
 }
 

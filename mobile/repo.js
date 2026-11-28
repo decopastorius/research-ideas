@@ -8,6 +8,7 @@ import {
 } from "./format.js";
 
 const PROJECT_FILE = "project.md";
+const MANAGED_DIRS = new Set([...SCHEMA.section_order, "timeline", SCHEMA.inbox.folder.toLowerCase(), "sr&ed"]);
 const INBOX = SCHEMA.inbox.folder.toLowerCase();
 const NOTE_EXT = /\.(txt|md)$/i;
 
@@ -69,6 +70,7 @@ export class Repo {
     this.roots = (settings.roots || []).map(normRoot).filter((r) => r !== "/");
     this.user = settings.name || "";
     this.onChange = onChange;
+    this.onProgress = () => {};
     this.kv = new KV();
     this.entries = new Map(); // path_lower -> {path, rev, modified, folder}
     this.outbox = [];
@@ -107,23 +109,7 @@ export class Repo {
     this._syncPromise = (async () => {
       try {
         await this._flushOutbox();
-        const fresh = new Map();
-        this.missingRoots = [];
-        for (const root of this.roots) {
-          let entries;
-          try {
-            entries = await this.dbx.listAll(root);
-          } catch (e) {
-            if (e instanceof ApiError && e.status === 409) { this.missingRoots.push(root); this.missingReason = e.summary; continue; }
-            throw e;
-          }
-          for (const e of entries) {
-            fresh.set(e.path_lower, {
-              path: e.path_display, rev: e.rev || null, modified: e.server_modified || "",
-              folder: e[".tag"] === "folder",
-            });
-          }
-        }
+        const fresh = await this._listManaged();
         // Keep local changes that haven't reached Dropbox yet.
         for (const op of this.outbox) {
           const lower = op.path.toLowerCase();
@@ -143,6 +129,43 @@ export class Repo {
       }
     })();
     return this._syncPromise;
+  }
+
+  // List only what the app uses: each project folder's top level and the folders the app
+  // manages inside it (sections, timeline, Inbox, SR&ED). Your own files deeper inside old
+  // projects (data, PDFs...) are never listed, which keeps syncing fast for big folders.
+  async _listManaged() {
+    const fresh = new Map();
+    const add = (entries) => {
+      for (const e of entries) {
+        fresh.set(e.path_lower, { path: e.path_display, rev: e.rev || null, modified: e.server_modified || "", folder: e[".tag"] === "folder" });
+      }
+    };
+    this.missingRoots = [];
+    const folders = [];
+    for (const root of this.roots) {
+      try {
+        const top = await this.dbx.listEntries(root);
+        add(top);
+        folders.push(...top.filter((e) => e[".tag"] === "folder"));
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) { this.missingRoots.push(root); this.missingReason = e.summary; continue; }
+        throw e;
+      }
+    }
+    let done = 0;
+    this.onProgress(0, folders.length);
+    await pool(folders, async (f) => {
+      const inner = await this.dbx.listEntries(f.path_display);
+      add(inner);
+      if (inner.some((e) => e[".tag"] === "file" && e.name.toLowerCase() === PROJECT_FILE)) {
+        for (const sub of inner.filter((e) => e[".tag"] === "folder" && MANAGED_DIRS.has(e.name.toLowerCase()))) {
+          add(await this.dbx.listAll(sub.path_display));
+        }
+      }
+      this.onProgress(++done, folders.length);
+    }, 4);
+    return fresh;
   }
 
   async _flushOutbox() {

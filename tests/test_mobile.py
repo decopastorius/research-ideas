@@ -17,6 +17,16 @@ def test_schema_js_up_to_date():
         assert f.read() == schema.render(), "Run: python -m research_tracker.schema"
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_phone_app_files_parse():
+    """A syntax error in any phone file leaves the app stuck on 'Loading…'."""
+    for name in sorted(os.listdir(os.path.join(ROOT, "mobile"))):
+        if name.endswith(".js"):
+            with open(os.path.join(ROOT, "mobile", name), encoding="utf-8") as f:
+                r = subprocess.run(["node", "--input-type=module", "--check"], stdin=f, capture_output=True, text=True)
+            assert r.returncode == 0, f"{name}: {r.stderr}"
+
+
 def node_playwright_available():
     if not shutil.which("node"):
         return False
@@ -46,6 +56,8 @@ def test_mobile_end_to_end(tmp_path):
     write(str(root / "Inbox" / "_How to add notes from your phone.txt"), "help")
     # Existing projects in the user's own structure, from before the app.
     write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "data.csv"), "a,b\n")
+    for i in range(30):  # a deep folder of the user's own data: must not be listed
+        write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "raw-data" / f"y{i}" / "part.csv"), "x")
     write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "Papers" / "reading notes.md"), "My own notes")
     os.makedirs(dbx / "Projetos" / "Finished" / "Thesis chapter 2")
 
