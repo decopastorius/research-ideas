@@ -22,7 +22,17 @@ from datetime import datetime
 from .entities import ENTITIES, PROJECT_STATUSES, TIMELINE, Field
 
 PROJECT_FILE = "project.md"
-PROJECT_FIELDS = [Field("summary", "Summary", "textarea")]
+PROJECT_FIELDS = [
+    Field("summary", "Summary", "textarea"),
+    Field("objectives", "Objectives", "textarea"),
+    Field("uncertainty", "Technological uncertainty (T661 line 242)", "textarea",
+          help="What you didn't know and couldn't resolve with standard practice or existing knowledge."),
+    Field("work_performed", "Work performed (T661 line 244)", "textarea",
+          help="The systematic investigation: hypotheses tested, experiments/analyses run, results."),
+    Field("advancements", "Advancements (T661 line 246)", "textarea",
+          help="What new knowledge was gained, even if the result was negative."),
+]
+PROJECT_BODY = [f.name for f in PROJECT_FIELDS]
 # Dropbox names conflicts "file (Jo Bloggs's conflicted copy 2026-11-27).md" or "file (Case Conflict).md".
 CONFLICT_RE = re.compile(r"\((?:[^()]*conflicted copy[^()]*|case conflict(?: \d+)?)\)", re.I)
 ID_RE = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
@@ -171,7 +181,8 @@ class Store:
             "status": status if status in PROJECT_STATUSES else "seed",
             "tags": meta.get("tags", ""),
             "created": meta.get("created", ""),
-            "summary": sections.get("summary", ""),
+            **{name: sections.get(name, "") for name in PROJECT_BODY},
+            "sred": meta.get("sred", "").lower() in ("yes", "true", "1"),
             "writable": os.access(path, os.W_OK) and os.access(os.path.join(path, PROJECT_FILE), os.W_OK),
             "updated": self._last_modified(path),
         }
@@ -228,10 +239,13 @@ class Store:
 
     def update_project(self, proj, **changes):
         meta = dict(proj["meta"])
-        summary = changes.pop("summary", proj["summary"])
+        body = {name: changes.pop(name, proj.get(name, "")) for name in PROJECT_BODY}
+        if "sred" in changes:
+            changes["sred"] = "yes" if changes["sred"] else "no"
         meta.update(changes)
         meta.setdefault("created", now())
-        write_atomic(os.path.join(proj["path"], PROJECT_FILE), render_doc(meta, PROJECT_FIELDS, {"summary": summary}))
+        meta["updated"] = now()
+        write_atomic(os.path.join(proj["path"], PROJECT_FILE), render_doc(meta, PROJECT_FIELDS, body))
 
     def conflicts(self, proj):
         out = []
@@ -300,8 +314,9 @@ class Store:
 
     # ---- timeline
 
-    def log(self, proj, text, kind="change", auto=True, when=None, hours=None):
-        self.save_item(proj, "timeline", {
-            "date": when or datetime.now().date().isoformat(), "kind": kind, "by": self.user,
-            "hours": hours, "auto": auto, "text": text,
-        })
+    def log(self, proj, text, kind="change", auto=True, when=None, hours=None, **time):
+        """Add a timeline entry. Work entries may carry activity, start, end and source."""
+        values = {"date": when or datetime.now().date().isoformat(), "kind": kind, "by": self.user,
+                  "hours": hours, "auto": auto, "text": text}
+        values.update({k: v for k, v in time.items() if k in ("activity", "start", "end", "source") and v})
+        self.save_item(proj, "timeline", values)

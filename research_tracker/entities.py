@@ -196,6 +196,30 @@ ENTITIES = {
 SECTION_ORDER = list(ENTITIES)
 
 # Not a page section: one file per timeline entry, so collaborators never edit the same file.
+# --------------------------------------------------------------------------- SR&ED (CRA form T661)
+
+# Evidence lines on T661 that this app produces records for.
+SRED_LINES = {
+    "270": "Project planning documents",
+    "271": "Records of resources allocated to the project, time sheets",
+    "272": "Design of experiments",
+    "273": "Project records, laboratory notebooks",
+    "276": "Progress reports, minutes of progress meetings",
+    "277": "Test protocols, test data, analysis of test results, conclusions",
+}
+
+# Types of SR&ED work a time entry can be classified as.
+SRED_ACTIVITIES = [
+    "Study Design", "Experimentation", "Enrollment", "Data Collection", "Testing", "Data Analysis",
+    "Statistical/Mathematical Modeling", "Preliminary Results", "Conclusions",
+]
+
+# Which evidence line(s) each kind of record supports.
+SECTION_SRED_LINES = {
+    "actions": ["270"], "hypotheses": ["270", "272"], "datasets": ["271"], "analyses": ["272", "277"],
+    "discussions": ["276"], "timeline": ["271", "273"],
+}
+
 TIMELINE = Entity(
     key="timeline", singular="Timeline entry", plural="Timeline", title_field="text",
     sort_spec={"type": "dated", "field": "date"},
@@ -205,6 +229,10 @@ TIMELINE = Entity(
         Field("by", "By"),
         Field("hours", "Hours", "number"),
         Field("auto", "Automatic", "checkbox"),
+        Field("activity", "SR&ED activity", "select", [""] + SRED_ACTIVITIES),
+        Field("start", "Start time"),
+        Field("end", "End time"),
+        Field("source", "Source", "select", ["manual", "timer", "calendar"]),
         Field("text", "Text", "textarea"),
     ],
 )

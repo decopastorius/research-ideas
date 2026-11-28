@@ -148,3 +148,14 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .note .item-text { margin: .5rem 0; }
 .file-form { margin: .7rem 0 .3rem; }
 .file-form select { min-width: 0; flex: 1 1 180px; }
+
+.sred-fields { margin: 0 0 .9rem; }
+.sred-fields summary { cursor: pointer; color: var(--accent); margin-bottom: .6rem; }
+.sred-table { width: 100%; border-collapse: collapse; }
+.sred-table th { text-align: left; vertical-align: top; padding: .45rem .6rem .45rem 0; color: var(--muted); font-variant-numeric: tabular-nums; width: 3em; }
+.sred-table td { padding: .45rem 0; border-top: 1px solid var(--line); }
+.sred-table tr:first-child td { border-top: 0; }
+.sred-files { width: 100%; border-collapse: collapse; font-size: .9rem; margin-bottom: .6rem; }
+.sred-files th, .sred-files td { padding: .35rem .4rem; border-top: 1px solid var(--line); text-align: left; }
+.sred-files td:nth-child(n+3), .sred-files th:nth-child(n+3) { text-align: center; }
+.logform input[type=time] { width: 7.5em; }

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}SR&ED files · {{ project['title'] }}{% endblock %}
+{% block content %}
+<section class="card">
+  <p class="crumbs"><a href="{{ url_for('views.project', key=project['key']) }}#sred">{{ project['title'] }}</a></p>
+  <h1>Assign project files to evidence lines</h1>
+  <p class="muted small">Your own documents in this project's folder (protocols, notebooks, reports, results). Tick the CRA T661 line(s)
+    each one supports; they'll be listed in the evidence index. Files stay where they are.</p>
+  {% if files %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <table class="sred-files">
+      <tr><th>File</th><th>Modified</th>{% for l, label in lines.items() %}<th title="{{ label }}">{{ l }}</th>{% endfor %}</tr>
+      {% for f in files %}{% set i = loop.index0 %}
+      <tr><td>{{ f.path }}</td><td class="muted small">{{ f.modified }}</td>
+        {% for l in lines %}<td><input type="checkbox" name="{{ i }}-{{ l }}" value="1" aria-label="{{ f.path }}: line {{ l }}" {{ 'checked' if l in tags.get(f.path, []) }}></td>{% endfor %}</tr>
+      {% endfor %}
+    </table>
+    <p class="muted small">{% for l, label in lines.items() %}<strong>{{ l }}</strong> {{ label }}{{ ' · ' if not loop.last }}{% endfor %}</p>
+    <button class="btn primary">Save</button>
+  </form>
+  {% else %}
+  <p class="muted">No files of your own in this project's folder yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

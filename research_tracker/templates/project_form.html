@@ -14,6 +14,15 @@
       </select></label>
     <label>Tags <span class="muted small">comma separated</span>
       <input name="tags" value="{{ project['tags'] if project else request.form.get('tags', '') }}"></label>
+    <label class="check-label"><input type="checkbox" name="sred" value="1" {{ 'checked' if project and project['sred'] }}>
+      SR&amp;ED project <span class="muted small">(track evidence and generate CRA T661 documents)</span></label>
+    <details class="sred-fields" {{ 'open' if project and project['sred'] }}>
+      <summary>SR&amp;ED details</summary>
+      {% for f in extra_fields %}
+      <label>{{ f.label }} {% if f.help %}<span class="muted small">{{ f.help }}</span>{% endif %}
+        <textarea name="{{ f.name }}" rows="4">{{ project[f.name] if project else '' }}</textarea></label>
+      {% endfor %}
+    </details>
     {% if not project %}<p class="muted small">A new folder for this project will be created in <code>{{ root }}</code>.</p>{% endif %}
     <div class="actions-row">
       <button class="btn primary">Save</button>

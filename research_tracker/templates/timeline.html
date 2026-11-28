@@ -15,8 +15,11 @@
   <form method="post" action="{{ url_for('views.log_work', key=project['key']) }}" class="logform">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input name="text" placeholder="What did you work on?" required aria-label="Work done">
+    <select name="activity" aria-label="SR&amp;ED activity"><option value="">Activity…</option>{% for a in activities %}<option>{{ a }}</option>{% endfor %}</select>
     <input type="date" name="date" value="{{ today }}" aria-label="Date">
-    <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" aria-label="Hours">
+    <input type="time" name="start" aria-label="Start time" title="Start">
+    <input type="time" name="end" aria-label="End time" title="End">
+    <input type="number" name="hours" step="0.25" min="0" placeholder="or hrs" aria-label="Hours">
     <select name="kind" aria-label="Kind"><option>work</option><option>milestone</option><option>note</option></select>
     <button class="btn primary">Log</button>
   </form>

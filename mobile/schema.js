@@ -745,6 +745,57 @@ export const SCHEMA = {
     "help": ""
    },
    {
+    "name": "activity",
+    "label": "SR&ED activity",
+    "type": "select",
+    "choices": [
+     "",
+     "Study Design",
+     "Experimentation",
+     "Enrollment",
+     "Data Collection",
+     "Testing",
+     "Data Analysis",
+     "Statistical/Mathematical Modeling",
+     "Preliminary Results",
+     "Conclusions"
+    ],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
+    "name": "start",
+    "label": "Start time",
+    "type": "text",
+    "choices": [],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
+    "name": "end",
+    "label": "End time",
+    "type": "text",
+    "choices": [],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
+    "name": "source",
+    "label": "Source",
+    "type": "select",
+    "choices": [
+     "manual",
+     "timer",
+     "calendar"
+    ],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
     "name": "text",
     "label": "Text",
     "type": "textarea",
@@ -764,6 +815,42 @@ export const SCHEMA = {
    "required": false,
    "ref": "",
    "help": ""
+  },
+  {
+   "name": "objectives",
+   "label": "Objectives",
+   "type": "textarea",
+   "choices": [],
+   "required": false,
+   "ref": "",
+   "help": ""
+  },
+  {
+   "name": "uncertainty",
+   "label": "Technological uncertainty (T661 line 242)",
+   "type": "textarea",
+   "choices": [],
+   "required": false,
+   "ref": "",
+   "help": "What you didn't know and couldn't resolve with standard practice or existing knowledge."
+  },
+  {
+   "name": "work_performed",
+   "label": "Work performed (T661 line 244)",
+   "type": "textarea",
+   "choices": [],
+   "required": false,
+   "ref": "",
+   "help": "The systematic investigation: hypotheses tested, experiments/analyses run, results."
+  },
+  {
+   "name": "advancements",
+   "label": "Advancements (T661 line 246)",
+   "type": "textarea",
+   "choices": [],
+   "required": false,
+   "ref": "",
+   "help": "What new knowledge was gained, even if the result was negative."
   }
  ],
  "status_fields": [
@@ -772,6 +859,50 @@ export const SCHEMA = {
   "done",
   "access_status"
  ],
+ "sred": {
+  "lines": {
+   "270": "Project planning documents",
+   "271": "Records of resources allocated to the project, time sheets",
+   "272": "Design of experiments",
+   "273": "Project records, laboratory notebooks",
+   "276": "Progress reports, minutes of progress meetings",
+   "277": "Test protocols, test data, analysis of test results, conclusions"
+  },
+  "activities": [
+   "Study Design",
+   "Experimentation",
+   "Enrollment",
+   "Data Collection",
+   "Testing",
+   "Data Analysis",
+   "Statistical/Mathematical Modeling",
+   "Preliminary Results",
+   "Conclusions"
+  ],
+  "section_lines": {
+   "actions": [
+    "270"
+   ],
+   "hypotheses": [
+    "270",
+    "272"
+   ],
+   "datasets": [
+    "271"
+   ],
+   "analyses": [
+    "272",
+    "277"
+   ],
+   "discussions": [
+    "276"
+   ],
+   "timeline": [
+    "271",
+    "273"
+   ]
+  }
+ },
  "milestone_values": [
   "accepted",
   "approved",

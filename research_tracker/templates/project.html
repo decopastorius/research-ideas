@@ -109,6 +109,36 @@
   </section>
   {% endfor %}
 
+  {% if sred_panel %}
+  <section class="card" id="sred">
+    <div class="section-head">
+      <div><h2>SR&amp;ED evidence {{ sred_panel.year }}</h2>
+        <p class="muted small">{{ '%g'|format(sred_panel.hours) }} hours logged this year{% if sred_panel.unclassified %} · <span class="overdue">{{ sred_panel.unclassified }} without an SR&amp;ED activity</span>{% endif %}.
+          Documents are saved in <code>SR&amp;ED/{{ sred_panel.year }}</code> in this project's folder.</p></div>
+      <div class="toolbar">
+        {% if can_edit %}
+        <form method="post" action="{{ url_for('views.sred_generate', key=project['key']) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="year" value="{{ sred_panel.year }}">
+          <button class="btn small primary">Generate documents</button>
+        </form>
+        <a class="btn small" href="{{ url_for('views.sred_files', key=project['key']) }}">Assign project files</a>
+        {% endif %}
+      </div>
+    </div>
+    <table class="sred-table">
+      {% for l in sred_panel.lines %}
+      <tr><th>{{ l.line }}</th><td><strong>{{ l.label }}</strong><br>
+        <span class="muted small">{{ l.records|join(' · ') or 'No records yet' }}</span>
+        {% for d in l.docs %}<br><a class="small" href="{{ url_for('views.sred_doc', key=project['key'], f=d.file + '.pdf') }}">{{ d.file.split('/', 1)[1] }}</a>
+          <a class="small muted" href="{{ url_for('views.sred_doc', key=project['key'], f=d.file + '.docx') }}">(Word)</a>{% endfor %}</td></tr>
+      {% endfor %}
+    </table>
+    {% if sred_panel.index %}<p class="small"><a href="{{ url_for('views.sred_doc', key=project['key'], f=sred_panel.index.file + '.pdf') }}">Evidence index {{ sred_panel.year }}</a>
+      <a class="muted" href="{{ url_for('views.sred_doc', key=project['key'], f=sred_panel.index.file + '.docx') }}">(Word)</a></p>{% endif %}
+  </section>
+  {% endif %}
+
   <section class="card" id="recent">
     <div class="section-head">
       <div><h2>Timeline</h2><p class="muted small">Work you log, plus changes recorded automatically.</p></div>
@@ -119,8 +149,11 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="back" value="{{ url_for('views.project', key=project['key']) }}#recent">
       <input name="text" placeholder="What did you work on?" required aria-label="Work done">
+      <select name="activity" aria-label="SR&amp;ED activity"><option value="">Activity…</option>{% for a in activities %}<option>{{ a }}</option>{% endfor %}</select>
       <input type="date" name="date" value="{{ today }}" aria-label="Date">
-      <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" aria-label="Hours">
+      <input type="time" name="start" aria-label="Start time" title="Start">
+      <input type="time" name="end" aria-label="End time" title="End">
+      <input type="number" name="hours" step="0.25" min="0" placeholder="or hrs" aria-label="Hours">
       <select name="kind" aria-label="Kind"><option>work</option><option>milestone</option><option>note</option></select>
       <button class="btn primary">Log</button>
     </form>

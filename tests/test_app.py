@@ -401,3 +401,116 @@ def test_adopt_existing_folders(tmp_path):
     assert "Old cohort study" in page and "My own notes" not in page
     assert "published" in (finished / "Thesis chapter 2" / "project.md").read_text()
     assert "existing folder" not in c.text("/")
+
+
+# --------------------------------------------------------------------------- SR&ED
+
+from datetime import date as _date
+
+from research_tracker import sred as sred_mod
+
+
+def test_sred_project_fields_and_timed_work(env):
+    c, root = env
+    key = c.new_project("Statins", sred="1", objectives="Estimate the effect.", uncertainty="Can TTE remove bias?")
+    text = (root / key / "project.md").read_text()
+    assert "sred: yes" in text and "## Technological uncertainty (T661 line 242)\nCan TTE remove bias?" in text
+    c.post(f"/p/{key}/log", {"text": "Ran primary model", "date": "2026-11-10", "start": "13:00", "end": "16:30",
+                              "activity": "Data Analysis"})
+    c.post(f"/p/{key}/log", {"text": "Bad times", "date": "2026-11-10", "start": "16:00", "end": "15:00"})
+    c.post(f"/p/{key}/log", {"text": "Invented activity", "date": "2026-11-11", "hours": "1", "activity": "Golf"})
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    work = sred_mod.work_entries(s.items(s.project(key), "timeline"))
+    assert [(w["text"], w["hours"], w["activity"], w["start"], w["end"]) for w in work] == [
+        ("Ran primary model", 3.5, "Data Analysis", "13:00", "16:30"), ("Invented activity", 1.0, "", "", "")]
+    page = c.text(f"/p/{key}")
+    assert "SR&amp;ED evidence" in page and "Data Analysis" in page and "1 without an SR&amp;ED activity" in page
+
+
+def test_sred_documents_generated_and_versioned(env):
+    c, root = env
+    key = c.new_project("Statins", sred="1", objectives="Estimate the effect.")
+    c.post(f"/p/{key}/hypotheses/new", {"statement": "Statins lower dementia risk"})
+    c.post(f"/p/{key}/analyses/new", {"title": "Cox: model", "date": "2026-11-10", "cohort": "Adults 66+",
+                                       "outcome": "supports", "result": "HR 0.84"})
+    c.post(f"/p/{key}/log", {"text": "Ran model", "date": "2026-11-10", "hours": "2", "activity": "Data Analysis"})
+    c.post(f"/p/{key}/sred/generate", {"year": "2026"})
+    folder = root / key / "SR&ED" / "2026"
+    names = sorted(p.name for p in folder.iterdir())
+    for stem in ["271 Time sheet 2026", "273 Project records 2026", "SR&ED evidence index 2026"]:
+        assert f"{stem}.docx" in names and f"{stem}.pdf" in names
+    assert any(n.startswith("270 Project plan (as of ") and n.endswith(".pdf") for n in names)
+    assert any(n.startswith("272 Design - Cox- model (as of ") for n in names)  # ':' made safe for file names
+    assert any(n.startswith("277 Results - Cox- model") for n in names)
+    assert any(n.startswith("276 Progress report 2026-") for n in names)
+    from docx import Document
+    ts = Document(str(folder / "271 Time sheet 2026.docx"))
+    cells = [c.text for t in ts.tables for r in t.rows for c in r.cells]
+    assert "Data Analysis" in cells and "Ran model" in cells
+    assert (folder / "271 Time sheet 2026.pdf").read_bytes().startswith(b"%PDF")
+    # Nothing changed: nothing rewritten.
+    r = c.post(f"/p/{key}/sred/generate", {"year": "2026"}, follow_redirects=True)
+    assert "already up to date" in r.get_data(as_text=True)
+    # Downloading works, and paths can't escape the SR&ED folder.
+    assert c.get(f"/p/{key}/sred/doc?f=2026/271 Time sheet 2026.pdf").status_code == 200
+    assert c.get(f"/p/{key}/sred/doc?f=../project.md").status_code == 404
+
+
+def test_sred_design_snapshot_kept_when_changed(tmp_path):
+    from research_tracker.store import Store
+    s = Store([str(tmp_path)], "A")
+    key = s.create_project("P")
+    proj = s.project(key)
+    s.update_project(proj, sred=True)
+    proj = s.project(key)
+    s.save_item(proj, "analyses", {"title": "Model", "date": "2026-03-01", "cohort": "v1", "status": "planned", "outcome": "pending"})
+    sred_mod.generate(s, proj, 2026, today=_date(2026, 3, 2))
+    a = s.items(proj, "analyses")[0]
+    # Simulate an edit on a later day: the earlier design document must survive.
+    s.save_item(proj, "analyses", {"cohort": "v2 — revised"}, existing=a)
+    path = a["_path"]
+    text = open(path).read().replace(f"updated: {s.items(proj, 'analyses')[0]['updated']}", "updated: 2026-04-01T10:00:00")
+    open(path, "w").write(text)
+    sred_mod.generate(s, proj, 2026, today=_date(2026, 4, 1))
+    designs = sorted(p.name for p in (tmp_path / key / "SR&ED" / "2026").glob("272 Design*.docx"))
+    assert len(designs) == 2 and any("(as of 2026-04-01)" in d for d in designs)
+
+
+def test_monthly_report_freezes(tmp_path):
+    from research_tracker.store import Store
+    s = Store([str(tmp_path)], "A")
+    key = s.create_project("P")
+    proj = s.project(key)
+    s.log(proj, "September work", "work", auto=False, when="2026-09-05", hours=2, activity="Study Design")
+    sred_mod.generate(s, proj, 2026, today=_date(2026, 10, 5))  # September still open until Oct 10
+    report = tmp_path / key / "SR&ED" / "2026" / "276 Progress report 2026-09.docx"
+    first = report.read_bytes()
+    s.log(proj, "Late September entry", "work", auto=False, when="2026-09-28", hours=1, activity="Testing")
+    sred_mod.generate(s, proj, 2026, today=_date(2026, 10, 8))
+    assert report.read_bytes() != first  # still open: updated
+    second = report.read_bytes()
+    s.log(proj, "Very late entry", "work", auto=False, when="2026-09-29", hours=1)
+    sred_mod.generate(s, proj, 2026, today=_date(2026, 10, 20))
+    assert report.read_bytes() == second  # closed: frozen
+    assert sred_mod.month_frozen("2026-12", _date(2027, 1, 11)) and not sred_mod.month_frozen("2026-12", _date(2027, 1, 10))
+
+
+def test_sred_file_tagging(env):
+    c, root = env
+    key = c.new_project("P", sred="1")
+    (root / key / "Protocol v2.docx").write_bytes(b"x")
+    (root / key / "notes").mkdir()
+    (root / key / "notes" / "lab notebook.pdf").write_bytes(b"x")
+    page = c.text(f"/p/{key}/sred/files")
+    assert "Protocol v2.docx" in page and "notes/lab notebook.pdf" in page and "project.md" not in page
+    # Files are listed alphabetically: 0 = notes/lab notebook.pdf, 1 = Protocol v2.docx
+    c.post(f"/p/{key}/sred/files", {"1-270": "1", "1-272": "1", "0-273": "1"})
+    from research_tracker.store import Store
+    tags = sred_mod.load_tags(Store([str(root)]).project(key))
+    assert tags == {"Protocol v2.docx": ["270", "272"], "notes/lab notebook.pdf": ["273"]}
+    c.post(f"/p/{key}/sred/generate", {"year": str(_date.today().year)})
+    from docx import Document
+    idx = Document(str(root / key / "SR&ED" / str(_date.today().year) / f"SR&ED evidence index {_date.today().year}.docx"))
+    cells = [cell.text for t in idx.tables for r in t.rows for cell in r.cells]
+    assert "Protocol v2.docx" in cells and "notes/lab notebook.pdf" in cells

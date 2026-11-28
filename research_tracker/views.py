@@ -3,12 +3,15 @@ import re
 from datetime import date, timedelta
 
 from flask import (
-    Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, url_for,
+    Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for,
 )
 
 from . import inbox, ris
 from . import settings as settings_mod
-from .entities import ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, STATUS_FIELDS
+from . import sred
+from .entities import (ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES, SRED_ACTIVITIES,
+                       SRED_LINES, STATUS_FIELDS)
+from .store import PROJECT_BODY, PROJECT_FIELDS
 
 bp = Blueprint("views", __name__)
 
@@ -182,6 +185,12 @@ def dashboard():
         inbox.ensure_inbox(store.roots[0])
         for p in projects:
             refresh_overview(p)
+            if p["sred"] and p["writable"]:
+                for y in sred.years_to_generate():
+                    try:
+                        sred.generate(store, p, y)  # only writes documents whose content changed
+                    except ImportError:
+                        break  # Word/PDF libraries not installed yet
         write_if_changed(store.roots[0], DASHBOARD, render_template(
             "dashboard.md", pipeline=pipeline, statuses=PROJECT_STATUSES, deadlines=deadlines,
             actions=actions, notes=notes, today=today()))
@@ -204,6 +213,13 @@ def project_form_values():
     return title, summary, status, tags
 
 
+def project_extra_values():
+    """SR&ED switch and narrative fields from the project form."""
+    out = {name: request.form.get(name, "").strip() for name in PROJECT_BODY if name != "summary"}
+    out["sred"] = bool(request.form.get("sred"))
+    return out
+
+
 @bp.route("/projects/new", methods=("GET", "POST"))
 def new_project():
     if request.method == "POST":
@@ -213,12 +229,14 @@ def new_project():
         else:
             key = g.store.create_project(title, summary, status, tags)
             proj = g.store.project(key)
+            g.store.update_project(proj, **project_extra_values())
+            proj = g.store.project(key)
             g.store.log(proj, f"Project created ({status})", "milestone")
             consume_note()
             refresh_overview(proj)
             return redirect(url_for("views.project", key=key))
     return render_template("project_form.html", project=None, statuses=PROJECT_STATUSES,
-                           root=g.store.roots[0])
+                           root=g.store.roots[0], extra_fields=PROJECT_FIELDS[1:])
 
 
 @bp.route("/p/<key>")
@@ -226,12 +244,31 @@ def project(key):
     proj = get_project(key)
     refresh_overview(proj)
     sections = {k: g.store.items(proj, k) for k in SECTION_ORDER}
+    timeline = g.store.items(proj, "timeline")
     return render_template(
         "project.html", project=proj, can_edit=proj["writable"],
         sections=sections, entities=ENTITIES, order=SECTION_ORDER, refs=ref_lookup(proj),
-        timeline=g.store.items(proj, "timeline")[:12], statuses=PROJECT_STATUSES,
-        today=today(), conflicts=g.store.conflicts(proj),
+        timeline=timeline[:12], statuses=PROJECT_STATUSES,
+        today=today(), conflicts=g.store.conflicts(proj), activities=SRED_ACTIVITIES,
+        sred_panel=sred_panel(proj, sections, timeline) if proj["sred"] else None,
     )
+
+
+def sred_panel(proj, sections, timeline):
+    year = date.today().year
+    counts = {k: len(v) for k, v in sections.items()}
+    counts["timeline"] = len(timeline)
+    work = sred.work_entries(timeline, year)
+    state = sred._state(os.path.join(proj["path"], sred.FOLDER))
+    docs = sorted((v for v in state.values() if v["file"].startswith(f"{year}/")), key=lambda v: v["file"])
+    lines = []
+    for line, label in SRED_LINES.items():
+        recs = [f"{counts[k]} {('timeline entries' if k == 'timeline' else ENTITIES[k].plural.lower())}"
+                for k, ls in SECTION_SRED_LINES.items() if line in ls and counts.get(k)]
+        lines.append({"line": line, "label": label, "records": recs, "docs": [d for d in docs if d["line"] == line]})
+    return {"year": year, "lines": lines, "hours": sum(e["hours"] or 0 for e in work),
+            "unclassified": sum(1 for e in work if not e["activity"]),
+            "index": next((d for d in docs if d["line"] == "index"), None)}
 
 
 @bp.route("/p/<key>/edit", methods=("GET", "POST"))
@@ -242,11 +279,11 @@ def edit_project(key):
         if not title:
             flash("Title is required.")
         else:
-            g.store.update_project(proj, title=title, summary=summary, status=status, tags=tags)
+            g.store.update_project(proj, title=title, summary=summary, status=status, tags=tags, **project_extra_values())
             if status != proj["status"]:
                 g.store.log(proj, f"Stage changed: {proj['status']} → {status}", "milestone")
             return redirect(url_for("views.project", key=key))
-    return render_template("project_form.html", project=proj, statuses=PROJECT_STATUSES)
+    return render_template("project_form.html", project=proj, statuses=PROJECT_STATUSES, extra_fields=PROJECT_FIELDS[1:])
 
 
 @bp.route("/p/<key>/status", methods=("POST",))
@@ -289,13 +326,74 @@ def log_work(key):
         hours = None if hours != hours or hours < 0 else hours
     except ValueError:
         hours = None
+    activity = request.form.get("activity", "")
+    activity = activity if activity in SRED_ACTIVITIES else ""
+    start, end = request.form.get("start", "").strip(), request.form.get("end", "").strip()
+    span = minutes_between(start, end)
+    if span is not None and hours is None:
+        hours = round(span / 60, 2)
     if not text:
         flash("Describe the work you did.")
     elif not DATE_RE.match(when):
         flash("Date must be YYYY-MM-DD.")
+    elif (start or end) and span is None:
+        flash("Start and end must both be times like 09:30, with the end after the start.")
     else:
-        g.store.log(proj, text, kind, auto=False, when=when, hours=hours)
+        g.store.log(proj, text, kind, auto=False, when=when, hours=hours,
+                    activity=activity, start=start, end=end, source="manual")
     return redirect(back_or(url_for("views.timeline", key=key)))
+
+
+def minutes_between(start, end):
+    """Minutes from start to end ("HH:MM"), or None if either is missing/invalid or end isn't later."""
+    try:
+        h1, m1 = map(int, start.split(":"))
+        h2, m2 = map(int, end.split(":"))
+    except ValueError:
+        return None
+    a, b = h1 * 60 + m1, h2 * 60 + m2
+    return b - a if 0 <= a < b <= 24 * 60 else None
+
+
+# --------------------------------------------------------------------------- SR&ED documents
+
+@bp.route("/p/<key>/sred/generate", methods=("POST",))
+def sred_generate(key):
+    proj = get_project(key, write=True)
+    year = request.form.get("year", "")
+    year = int(year) if year.isdigit() else date.today().year
+    try:
+        written = sred.generate(g.store, proj, year)
+    except ImportError:
+        flash("Word/PDF support isn't installed. Restart the app with the launcher to install it.")
+        return redirect(url_for("views.project", key=key) + "#sred")
+    flash(f"Updated {len(written)} document{'s' if len(written) != 1 else ''} in SR&ED/{year}." if written
+          else f"SR&ED/{year} documents are already up to date.")
+    return redirect(url_for("views.project", key=key) + "#sred")
+
+
+@bp.route("/p/<key>/sred/doc")
+def sred_doc(key):
+    proj = get_project(key)
+    base = os.path.realpath(os.path.join(proj["path"], sred.FOLDER))
+    path = os.path.realpath(os.path.join(base, request.args.get("f", "")))
+    if not path.startswith(base + os.sep) or not path.endswith((".docx", ".pdf")) or not os.path.isfile(path):
+        abort(404)
+    return send_file(path, as_attachment=path.endswith(".docx"))
+
+
+@bp.route("/p/<key>/sred/files", methods=("GET", "POST"))
+def sred_files(key):
+    proj = get_project(key)
+    files = sred.project_files(proj)
+    if request.method == "POST":
+        if not proj["writable"]:
+            abort(403)
+        tags = {f["path"]: [line for line in SRED_LINES if request.form.get(f"{i}-{line}")] for i, f in enumerate(files)}
+        sred.save_tags(proj, tags)
+        flash("Evidence lines saved.")
+        return redirect(url_for("views.project", key=key) + "#sred")
+    return render_template("sred_files.html", project=proj, files=files, tags=sred.load_tags(proj), lines=SRED_LINES)
 
 
 @bp.route("/p/<key>/timeline/<iid>/delete", methods=("POST",))
