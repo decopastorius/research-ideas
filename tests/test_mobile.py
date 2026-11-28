@@ -1,0 +1,75 @@
+"""Phone app tests: schema stays in sync, and an end-to-end run against a simulated Dropbox
+whose results are read back with the desktop app's own storage code."""
+import os
+import shutil
+import subprocess
+
+import pytest
+
+from research_tracker import schema
+from research_tracker.store import Store
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_schema_js_up_to_date():
+    with open(schema.OUT, encoding="utf-8") as f:
+        assert f.read() == schema.render(), "Run: python -m research_tracker.schema"
+
+
+def node_playwright_available():
+    if not shutil.which("node"):
+        return False
+    return subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+@pytest.mark.skipif(not node_playwright_available(), reason="needs node + playwright")
+def test_mobile_end_to_end(tmp_path):
+    dbx = tmp_path / "dropbox"
+    root = dbx / "Research Projects"
+    root.mkdir(parents=True)
+    store = Store([str(root)], "Desktop User")
+    key = store.create_project("Statin use and dementia risk", "Cohort study.", "active", "pharmacoepi")
+    proj = store.project(key)
+    store.save_item(proj, "hypotheses", {"statement": "Statins lower dementia risk", "status": "open"})
+    store.save_item(proj, "actions", {"text": "Renew REB approval", "kind": "task", "due_date": "2026-12-10", "done": False})
+    write(str(root / key / "papers" / "20261101-090000-aaaa-statins-review.md"),
+          "---\nid: 20261101-090000-aaaa\ncreated: 2026-11-01T09:00:00\ntitle: Statins review\n"
+          "status: read\nrelevance: high\n---\n")
+    write(str(root / "Inbox" / "Text file.txt"), "paper: 10.1001/jamaneurol.2022.0123\nRecommended by Maria\n")
+    write(str(root / "Inbox" / "_How to add notes from your phone.txt"), "help")
+
+    shots = os.environ.get("MOBILE_SCREENSHOTS") or str(tmp_path / "shots")
+    os.makedirs(shots, exist_ok=True)
+    r = subprocess.run(["node", os.path.join(ROOT, "tests", "mobile_e2e.js"), os.path.join(ROOT, "mobile"), str(dbx), shots],
+                       capture_output=True, text=True, timeout=180)
+    print(r.stdout)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+    # The desktop app reads everything the phone wrote.
+    store = Store([str(root)], "Desktop User")
+    proj = store.project(key)
+    actions = store.items(proj, "actions")
+    assert {a["text"]: a["done"] for a in actions} == {"Renew REB approval": True, "email Maria about the lag": False}
+    assert [a["kind"] for a in actions if a["text"].startswith("email")] == ["task"]
+    disc = store.items(proj, "discussions")[0]
+    assert disc["topic"] == "Coffee with Maria" and disc["summary"] == "She suggests a 1-year lag." and disc["date"]
+    assert store.items(proj, "hypotheses")[0]["status"] == "supported"
+    papers = {p["title"]: p for p in store.items(proj, "papers")}
+    assert papers["Statins and cognitive decline"]["doi"] == "10.1001/jamaneurol.2022.0123"
+    assert papers["Statins review"]["relevance"] == "low"
+    assert any("phone conflicted copy" in c for c in store.conflicts(proj))
+    log = store.items(proj, "timeline")
+    work = [t for t in log if not t["auto"]]
+    assert any(t["text"] == "drafted methods section" and t["by"] == "Phone User" for t in work)
+    assert any(t["kind"] == "milestone" and "supported" in t["text"] for t in log)
+    new = store.project("deprescribing-and-falls")
+    assert new and new["summary"] == "Use long-term care data." and new["status"] == "seed"
+    assert not (root / "Inbox" / "Text file.txt").exists()
+    assert (root / "Inbox" / "_How to add notes from your phone.txt").exists()

@@ -3,7 +3,8 @@
 A small app for keeping track of research ideas. It runs on your own computer
 and keeps everything as plain files in **Dropbox**, so your projects sync across
 your computers and can be shared one project at a time. There's no server, no
-database and no account to manage.
+database and no account to manage. A [phone app](#phone-app) works with the
+same files.
 
 Each research idea is a **project**, and each project holds:
 
@@ -44,10 +45,10 @@ Markdown summary.
 4. **On first start,** enter your name and the folder for your projects. It
    suggests `Dropbox/Research Projects`.
 
-## On your phone
+## Phone access without the phone app
 
-The app itself runs on a computer, but the Dropbox app on your phone lets you
-read your projects and add notes on the go.
+The Dropbox app on your phone also lets you read your projects and add notes on
+the go. For the full experience, see [Phone app](#phone-app) below.
 
 **Reading.** Each project folder has an **`_Overview.md`**: summary, next
 actions, deadlines, hypotheses, datasets, analyses, recent discussions and
@@ -76,6 +77,84 @@ app on your computer, the dashboard shows how many notes are waiting. On the
 **Inbox** page, pick the project and click **File**. The app opens the matching
 form, already filled in, and deletes the note once you save. A guide to the
 keywords sits in the Inbox folder itself.
+
+## Phone app
+
+The `mobile/` folder is a separate phone version of Research Tracker. It's a web
+page you add to your home screen, and it works directly with the same files in
+your Dropbox, so no computer needs to be switched on. It has:
+
+- **Quick capture** on the home screen. Type a note, tap what it is (to do,
+  question, work log, discussion, paper, hypothesis, analysis, new idea), pick
+  the project and save. Typing `todo:`, `met:`, `paper:` and so on picks the
+  type for you.
+- **Your dashboard:** deadlines, next actions (tap the box to tick one off) and
+  projects by stage.
+- **Full projects:** view and edit every section, change the stage, log work,
+  and see the timeline.
+- **Inbox:** file notes that arrived as text files.
+- **Search** across all projects.
+- **Works offline:** recently viewed projects stay available. Changes you make
+  without signal are saved on the phone and uploaded when you're back online.
+  If someone else changed the same item in the meantime, both versions are
+  kept, and the desktop app flags the conflict.
+
+The page talks only to Dropbox. There's no server in between, and your
+research never leaves your Dropbox.
+
+### One-time setup (about 15 minutes)
+
+**1. Publish the page.** It needs a secure (`https://`) address.
+
+- *GitHub Pages (free if this repository is public):* merge this code into
+  `main`. Then in the repository's **Settings → Pages**, set **Source** to
+  **GitHub Actions**. The included workflow publishes `mobile/` to
+  `https://<your-github-username>.github.io/<repository-name>/`. Only the
+  app's code becomes public; your research stays private in Dropbox.
+- *Keeping the repository private:* GitHub Pages on a private repository needs
+  a paid plan. Instead, you can drag the `mobile` folder onto
+  <https://app.netlify.com/drop> (free) or use Cloudflare Pages. Either gives
+  you an `https://` address.
+
+**2. Register the app with Dropbox.** This lets the page reach your files.
+
+1. Go to <https://www.dropbox.com/developers/apps> and click **Create app**.
+   Choose **Scoped access** and **Full Dropbox**, and give it a name, e.g.
+   "Research Tracker (your initials)".
+2. On the **Permissions** tab, tick `files.metadata.read`,
+   `files.content.read` and `files.content.write`, then click **Submit**. Do
+   this before anyone signs in.
+3. On the **Settings** tab:
+   - Under **OAuth 2 › Redirect URIs**, add the exact page address from step
+     1, including the trailing `/`.
+   - Set **Allow public clients (Implicit Grant & PKCE)** to **Allow**.
+   - Copy the **App key**. You don't need the App secret, and you shouldn't
+     use it.
+4. To let collaborators use your copy, click **Enable additional users** on the
+   Settings tab. Up to 50 people can use it without Dropbox's production
+   review.
+
+**3. Open it on your phone.**
+
+1. Open the page address in Safari (iPhone) or Chrome (Android). Paste the app
+   key when asked and tap **Connect Dropbox**.
+2. Add it to your home screen. On iPhone: **Share → Add to Home Screen**. On
+   Android: **⋮ → Add to Home screen**.
+3. **On iPhone,** the home-screen app keeps its own storage, separate from
+   Safari, so open it and sign in once more. If the normal sign-in doesn't
+   return to the app, use **"Sign in with a code"**: approve in Dropbox, copy
+   the code it shows, and paste it in.
+4. In **Settings**, check that the project folder matches where your projects
+   are in Dropbox. The default is `/Research Projects`, a folder at the top of
+   your Dropbox. Shared project folders can be added as extra lines.
+
+To set up another device or a collaborator, use the **setup link** in the
+app's Settings. It fills in the app key and folders; they then sign in with
+their own Dropbox account.
+
+To try the app on a computer before publishing it, run
+`python3 -m http.server 8000 --directory mobile` and open
+<http://localhost:8000/>. Add that address as a Dropbox redirect URI too.
 
 ## How the files are organised
 
@@ -173,6 +252,13 @@ python3 -m venv .venv
   up automatically.
 - `research_tracker/store.py` reads and writes the Markdown files.
 - `research_tracker/ris.py` handles EndNote's RIS format.
+- `mobile/` is the phone app: plain JavaScript modules, no build step.
+  `mobile/schema.js` is generated from `entities.py` by
+  `python -m research_tracker.schema`, and a test fails if it's out of date.
+  `tests/mobile_e2e.js` runs the phone app in a simulated iPhone against a
+  simulated Dropbox, and `tests/test_mobile.py` checks with the desktop code
+  that everything the phone wrote reads back correctly. That test needs Node.js
+  with Playwright and is skipped otherwise.
 - `run.py` sets up a private environment in `~/.research-tracker/`, outside
   Dropbox, then starts the app on `127.0.0.1` only. Your settings (name and
   folders) are stored there too, so each computer can have Dropbox in a

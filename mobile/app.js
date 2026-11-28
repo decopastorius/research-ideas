@@ -1,0 +1,761 @@
+import { SCHEMA } from "./schema.js";
+import { DROPBOX_APP_KEY, DEFAULT_ROOTS } from "./config.js";
+import { AuthError, Dropbox, OfflineError } from "./dropbox.js";
+import { ConflictError, ReadOnlyError, Repo, entityFor } from "./repo.js";
+import { parseNote, prefill, todayIso } from "./format.js";
+
+const E = SCHEMA.entities;
+const LS_SETTINGS = "rt.settings";
+const LS_LAST_PROJECT = "rt.lastProject";
+const view = document.getElementById("view");
+const statusEl = document.getElementById("sync-status");
+const CLOSED_OPPORTUNITY = ["submitted", "accepted", "rejected", "skipped"];
+
+// ------------------------------------------------------------------ helpers
+
+const h = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const short = (s, n = 90) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length <= n ? s : s.slice(0, n - 1) + "…"; };
+const enc = encodeURIComponent;
+const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+
+function lsGet(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
+function lsSet(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* blocked */ } }
+
+function loadSettings() {
+  const s = lsGet(LS_SETTINGS, {});
+  return { appKey: s.appKey || DROPBOX_APP_KEY || "", roots: s.roots && s.roots.length ? s.roots : DEFAULT_ROOTS, name: s.name || "" };
+}
+
+let settings = loadSettings();
+let dbx = null;
+let repo = null;
+const state = { pendingNote: null };
+
+function toast(msg, { link = null, linkText = "", error = false, ms = 4000 } = {}) {
+  const el = document.getElementById("toast");
+  el.innerHTML = h(msg) + (link ? ` <a href="${h(link)}">${h(linkText)}</a>` : "");
+  el.className = "toast show" + (error ? " error" : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { el.className = "toast"; }, ms);
+}
+
+function showError(e) {
+  console.error(e);
+  if (e instanceof ConflictError || e instanceof ReadOnlyError) toast(e.message, { error: true, ms: 7000 });
+  else if (e instanceof AuthError) { toast("Please sign in to Dropbox again.", { error: true }); route(); }
+  else toast(`Something went wrong: ${e.message}`, { error: true, ms: 7000 });
+}
+
+function renderStatus() {
+  if (!repo) { statusEl.textContent = ""; return; }
+  let text, cls = "";
+  if (repo.syncing) text = "Syncing…";
+  else if (repo.offline) { text = repo.pending ? `Offline · ${repo.pending} change${repo.pending > 1 ? "s" : ""} waiting` : "Offline"; cls = "warn"; }
+  else if (repo.pending) text = `${repo.pending} waiting to sync`;
+  else text = repo.lastSync ? "Synced" : "";
+  statusEl.textContent = text;
+  statusEl.className = "sync " + cls;
+  if (repo.warnings.length) {
+    const w = repo.warnings.splice(0);
+    toast(w.join(" "), { error: true, ms: 9000 });
+  }
+}
+
+function go(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+function parseHash() {
+  const raw = location.hash.replace(/^#\/?/, "").split("#")[0];
+  const [path, query] = raw.split("?");
+  return { parts: path.split("/").filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(query || "") };
+}
+
+function setActiveTab(name) {
+  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === name));
+}
+
+// ------------------------------------------------------------------ startup & sign-in
+
+async function start() {
+  if (!window.isSecureContext || !crypto.subtle) {
+    view.innerHTML = `<section class="card warn"><h1>Needs a secure address</h1>
+      <p>Open this page over <strong>https://</strong> (or on localhost). Browsers only allow secure sign-in there.</p></section>`;
+    return;
+  }
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  const params = new URLSearchParams(location.search);
+  if (params.get("code") || params.get("error")) {
+    const appKey = settings.appKey;
+    history.replaceState(null, "", location.pathname + location.hash);
+    if (params.get("error")) toast(params.get("error_description") || "Dropbox sign-in was cancelled.", { error: true });
+    else {
+      try { await new Dropbox(appKey, redirectUri()).finishSignIn(params.get("code"), params.get("state") || ""); }
+      catch (e) { toast(`${e.message} If you're using the home-screen app, try “sign in with a code”.`, { error: true, ms: 9000 }); }
+    }
+  }
+  await connect();
+  window.addEventListener("hashchange", route);
+  window.addEventListener("online", () => repo && repo.sync().then(route));
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && repo) repo.sync().then(rerenderIfIdle); });
+  route();
+}
+
+const redirectUri = () => location.origin + location.pathname;
+
+async function connect() {
+  dbx = settings.appKey ? new Dropbox(settings.appKey, redirectUri()) : null;
+  repo = null;
+  if (!dbx || !dbx.signedIn) { renderStatus(); return; }
+  repo = new Repo(dbx, settings, renderStatus);
+  await repo.init();
+  if (!settings.name) {
+    try {
+      const acct = await dbx.account();
+      settings.name = acct.name.display_name;
+      lsSet(LS_SETTINGS, settings);
+      repo.user = settings.name;
+    } catch { /* offline; ask later */ }
+  }
+  const first = repo.sync().catch(showError);
+  if (!repo.lastSync) await first; // nothing cached yet: wait for the first listing
+  else first.then(rerenderIfIdle);
+}
+
+let lastInteraction = 0;
+document.addEventListener("input", () => { lastInteraction = Date.now(); });
+function rerenderIfIdle() {
+  // Refresh with new data, but never wipe out something the user is typing.
+  const active = document.activeElement;
+  const typing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+  if (!typing && Date.now() - lastInteraction > 3000 && !/\/(new|edit)\b|\/new-project/.test(location.hash)) route();
+}
+
+function welcomeView() {
+  setActiveTab("");
+  const needsKey = !settings.appKey;
+  view.innerHTML = `
+  <section class="card welcome">
+    <h1>Research Tracker</h1>
+    <p>Your research projects, from your Dropbox. Everything stays in your Dropbox; this page only talks to Dropbox directly.</p>
+    ${needsKey ? `
+      <label>Dropbox app key <span class="muted">from the app you registered at dropbox.com/developers (see the README)</span>
+        <input id="appkey" autocomplete="off" autocapitalize="off" spellcheck="false"></label>` : ""}
+    <button class="btn primary big" id="signin">Connect Dropbox</button>
+    <details class="code-flow">
+      <summary>Using the home-screen app on iPhone? Sign in with a code instead</summary>
+      <p class="muted">Tap “Get a code”, approve in Dropbox, copy the code it shows, then paste it here.</p>
+      <button class="btn" id="getcode">Get a code</button>
+      <input id="code" placeholder="Paste the code" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn primary" id="usecode">Sign in</button>
+    </details>
+  </section>`;
+  const keyInput = document.getElementById("appkey");
+  const ensureKey = () => {
+    if (keyInput) {
+      const k = keyInput.value.trim();
+      if (!k) { toast("Enter your Dropbox app key first.", { error: true }); return null; }
+      settings.appKey = k;
+      lsSet(LS_SETTINGS, settings);
+    }
+    return new Dropbox(settings.appKey, redirectUri());
+  };
+  document.getElementById("signin").onclick = async () => {
+    const d = ensureKey(); if (!d) return;
+    location.href = await d.authorizeUrl();
+  };
+  document.getElementById("getcode").onclick = async () => {
+    const d = ensureKey(); if (!d) return;
+    window.open(await d.authorizeUrl({ withRedirect: false }), "_blank");
+  };
+  document.getElementById("usecode").onclick = async () => {
+    const d = ensureKey(); if (!d) return;
+    const code = document.getElementById("code").value.trim();
+    if (!code) return;
+    try { await d.finishSignIn(code); await connect(); go("#/"); }
+    catch (e) { toast(e.message, { error: true }); }
+  };
+}
+
+// ------------------------------------------------------------------ router
+
+async function route() {
+  const { parts, q } = parseHash();
+  if (parts[0] === "setup") return setupLink(q);
+  if (!repo) return welcomeView();
+  try {
+    if (!parts.length) return await homeView();
+    if (parts[0] === "inbox") return await inboxView();
+    if (parts[0] === "search") return await searchView(q.get("q") || "");
+    if (parts[0] === "settings") return settingsView();
+    if (parts[0] === "new-project") return newProjectView();
+    if (parts[0] === "p" && parts.length === 2) return await projectView(parts[1]);
+    if (parts[0] === "p" && parts[2] === "timeline") return await timelineView(parts[1]);
+    if (parts[0] === "p" && parts.length === 4) return await itemView(parts[1], parts[2], parts[3]);
+    go("#/");
+  } catch (e) { showError(e); }
+}
+
+function setupLink(q) {
+  if (q.get("key")) settings.appKey = q.get("key");
+  if (q.get("roots")) settings.roots = q.get("roots").split("|").filter(Boolean);
+  lsSet(LS_SETTINGS, settings);
+  toast("Settings applied from your setup link.");
+  connect().then(() => go("#/"));
+}
+
+// ------------------------------------------------------------------ home
+
+const CAPTURE = [
+  { id: "actions", label: "To do" },
+  { id: "question", label: "Question", dest: "actions", extra: { kind: "question" } },
+  { id: "log", label: "Work log" },
+  { id: "discussions", label: "Discussion" },
+  { id: "papers", label: "Paper" },
+  { id: "hypotheses", label: "Hypothesis" },
+  { id: "analyses", label: "Analysis" },
+  { id: "project", label: "New idea" },
+];
+
+async function dashboardData(projects) {
+  const today = todayIso();
+  const horizon = new Date(Date.now() + 90 * 864e5).toISOString().slice(0, 10);
+  const past = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const deadlines = [], actions = [];
+  await Promise.all(projects.map(async (p) => {
+    const [acts, hyps, opps, data] = await Promise.all(
+      ["actions", "hypotheses", "opportunities", "datasets"].map((k) => repo.items(p, k)));
+    p.openActions = acts.filter((a) => !a.done).length;
+    p.openHyps = hyps.filter((x) => x.status === "open").length;
+    for (const a of acts) if (!a.done) actions.push({ ...a, project: p });
+    for (const o of opps) {
+      if (o.deadline && o.deadline >= today && o.deadline <= horizon && !CLOSED_OPPORTUNITY.includes(o.status)) {
+        deadlines.push({ date: o.deadline, label: o.name, badge: o.kind, project: p, anchor: "opportunities" });
+      }
+    }
+    for (const d of data) {
+      for (const [f, what] of [["access_expires", "data access expires"], ["ethics_expires", "ethics approval expires"]]) {
+        if (d[f] && d[f] >= past && d[f] <= horizon && !["expired", "declined"].includes(d.access_status)) {
+          deadlines.push({ date: d[f], label: `${d.name}: ${what}`, badge: "dataset", project: p, anchor: "datasets" });
+        }
+      }
+    }
+  }));
+  deadlines.sort((a, b) => (a.date < b.date ? -1 : 1));
+  actions.sort((a, b) => ((!a.due_date) - (!b.due_date)) || (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0));
+  return { deadlines, actions, today };
+}
+
+async function homeView() {
+  setActiveTab("home");
+  const projects = (await repo.projects()).sort((a, b) => (a.updated < b.updated ? 1 : -1));
+  const noteCount = repo.noteFiles().length;
+  const writable = projects;
+  const last = lsGet(LS_LAST_PROJECT, "");
+  const { deadlines, actions, today } = await dashboardData(projects);
+  const missing = repo.missingRoots.length
+    ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}. Check <a href="#/settings">Settings</a>.</div>` : "";
+
+  view.innerHTML = `
+  ${missing}
+  <section class="card capture">
+    <textarea id="cap-text" rows="3" placeholder="Jot something down… (first line is the title)"></textarea>
+    <div class="chips" role="radiogroup" aria-label="What is it?">
+      ${CAPTURE.map((c, i) => `<button type="button" class="chip${i === 0 ? " on" : ""}" data-id="${c.id}" role="radio" aria-checked="${i === 0}">${h(c.label)}</button>`).join("")}
+    </div>
+    <div class="row-inline">
+      <select id="cap-project" aria-label="Project">
+        ${writable.length ? "" : `<option value="">No projects yet</option>`}
+        ${writable.map((p) => `<option value="${h(p.key)}" ${p.key === last ? "selected" : ""}>${h(short(p.title, 40))}</option>`).join("")}
+      </select>
+      <button class="btn primary" id="cap-save">Save</button>
+    </div>
+  </section>
+
+  ${noteCount ? `<a class="card banner" href="#/inbox"><strong>${noteCount} note${noteCount > 1 ? "s" : ""}</strong> in your inbox to file →</a>` : ""}
+
+  ${deadlines.length ? `<section class="card"><h2>Deadlines</h2>
+    ${deadlines.map((d) => `<a class="line" href="#/p/${enc(d.project.key)}#${d.anchor}">
+      <span class="date ${d.date < today ? "overdue" : ""}">${h(d.date.slice(5))}</span>
+      <span><strong>${h(d.label)}</strong> <span class="badge">${h(d.badge)}</span><br><span class="muted">${h(d.project.title)}</span></span></a>`).join("")}
+  </section>` : ""}
+
+  <section class="card"><h2>Next actions</h2>
+    ${actions.length ? actions.slice(0, 20).map((a) => actionRow(a, a.project, today, true)).join("") : `<p class="muted">Nothing on your list.</p>`}
+  </section>
+
+  <section class="card"><h2>Projects</h2>
+    ${projects.length ? SCHEMA.project_statuses.filter((s) => projects.some((p) => p.status === s)).map((s) => `
+      <h3><span class="stage stage-${s}">${s}</span></h3>
+      ${projects.filter((p) => p.status === s).map((p) => `
+        <a class="line" href="#/p/${enc(p.key)}"><span><strong>${h(p.title)}</strong>
+          <br><span class="muted">${[p.openHyps ? `${p.openHyps} open hyp.` : "", p.openActions ? `${p.openActions} to do` : ""].filter(Boolean).join(" · ") || h(short(p.summary, 70))}</span></span></a>`).join("")}`).join("")
+      : `<p class="muted">No projects found in ${settings.roots.map((r) => `<code>${h(r)}</code>`).join(", ")}.</p>`}
+    <a class="btn" href="#/new-project">+ New research idea</a>
+  </section>`;
+
+  bindActionToggles();
+  let chosen = CAPTURE[0];
+  const chips = [...view.querySelectorAll(".chip")];
+  const projSel = document.getElementById("cap-project");
+  const pick = (id) => {
+    chosen = CAPTURE.find((c) => c.id === id) || CAPTURE[0];
+    chips.forEach((c) => { const on = c.dataset.id === chosen.id; c.classList.toggle("on", on); c.setAttribute("aria-checked", on); });
+    projSel.disabled = chosen.id === "project";
+  };
+  chips.forEach((c) => (c.onclick = () => pick(c.dataset.id)));
+  const text = document.getElementById("cap-text");
+  text.addEventListener("input", () => {
+    // Typing "todo:", "paper:", "met:"… picks the type automatically.
+    const n = parseNote(text.value);
+    if (!n.dest) return;
+    const id = n.dest === "actions" && n.extra.kind === "question" ? "question" : n.dest;
+    if (CAPTURE.some((c) => c.id === id)) pick(id);
+  });
+  document.getElementById("cap-save").onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    const note = parseNote(text.value);
+    if (!note.title && !note.body) { text.focus(); return; }
+    btn.disabled = true;
+    try {
+      if (chosen.id === "project") {
+        const p = await repo.createProject({ title: note.title || short(note.body, 60), summary: note.body });
+        text.value = "";
+        toast(`New idea saved.`, { link: `#/p/${enc(p.key)}`, linkText: "Open" });
+        return homeView();
+      }
+      const proj = await repo.project(projSel.value);
+      if (!proj) { toast("Create a project first.", { error: true }); return; }
+      lsSet(LS_LAST_PROJECT, proj.key);
+      if (chosen.id === "log") {
+        await repo.log(proj, note.title + (note.body ? `: ${note.body}` : ""), "work", { auto: false });
+        text.value = "";
+        toast(`Logged in ${proj.title}.`);
+        return;
+      }
+      const dest = chosen.dest || chosen.id;
+      const ent = E[dest];
+      const values = { ...prefill(note, dest), ...(chosen.extra || {}) };
+      if (dest === "papers" && !values.title) values.title = note.doi || note.title;
+      if (!values[ent.title_field]) { toast(`Add a title for the ${ent.singular.toLowerCase()}.`, { error: true }); return; }
+      const id = await repo.saveItem(proj, dest, values);
+      await logAdded(proj, dest, values);
+      text.value = "";
+      toast(`Saved to ${short(proj.title, 30)}.`, { link: `#/p/${enc(proj.key)}/${dest}/${enc(id)}`, linkText: "Add details" });
+      if (dest === "actions") homeView();
+    } catch (e) { showError(e); } finally { btn.disabled = false; }
+  };
+}
+
+function actionRow(a, proj, today, showProject = false) {
+  return `<div class="line action ${a.done ? "done" : ""}">
+    <button class="check" data-project="${h(proj.key)}" data-id="${h(a.id)}" aria-label="${a.done ? "Mark not done" : "Mark done"}">${a.done ? "✓" : ""}</button>
+    <a href="#/p/${enc(proj.key)}/actions/${enc(a.id)}"><span>${a.kind === "question" ? `<span class="badge q">?</span> ` : ""}${h(a.text)}</span>
+      <span class="muted small">${a.due_date ? `<span class="${a.due_date < today && !a.done ? "overdue" : ""}">due ${h(a.due_date)}</span>` : ""}${showProject ? `${a.due_date ? " · " : ""}${h(short(proj.title, 40))}` : ""}</span></a>
+  </div>`;
+}
+
+function bindActionToggles() {
+  view.querySelectorAll("button.check").forEach((b) => (b.onclick = async () => {
+    b.disabled = true;
+    try {
+      const proj = await repo.project(b.dataset.project);
+      const item = await repo.item(proj, "actions", b.dataset.id);
+      const done = !item.done;
+      await repo.saveItem(proj, "actions", { done }, item);
+      const verb = done ? (item.kind === "question" ? "answered" : "done") : "reopened";
+      await repo.log(proj, `${item.kind[0].toUpperCase()}${item.kind.slice(1)} ${verb}: ${short(item.text, 80)}`);
+      b.closest(".action").classList.toggle("done", done);
+      b.textContent = done ? "✓" : "";
+    } catch (e) { showError(e); } finally { b.disabled = false; }
+  }));
+}
+
+async function logAdded(proj, ekey, values) {
+  const ent = E[ekey];
+  const kind = { discussions: "discussion", analyses: "analysis" }[ekey] || "change";
+  await repo.log(proj, `Added ${ent.singular.toLowerCase()}: ${short(values[ent.title_field], 80)}`, kind, { when: values.date || null });
+}
+
+// ------------------------------------------------------------------ project
+
+async function projectView(key) {
+  setActiveTab("home");
+  const proj = await repo.project(key);
+  if (!proj) { toast("Project not found."); return go("#/"); }
+  const today = todayIso();
+  const sections = {};
+  await Promise.all(SCHEMA.section_order.map(async (k) => { sections[k] = await repo.items(proj, k); }));
+  const refs = await refLookup(proj);
+  const timeline = await repo.items(proj, "timeline", 15);
+  const conflicts = repo.conflicts(proj);
+  const open = new Set(lsGet("rt.open", ["actions", "hypotheses"]));
+
+  view.innerHTML = `
+  <a class="back" href="#/">‹ All projects</a>
+  <h1>${h(proj.title)}</h1>
+  <div class="tags">
+    <select id="stage" class="stage stage-${proj.status}" aria-label="Stage">
+      ${SCHEMA.project_statuses.map((s) => `<option ${s === proj.status ? "selected" : ""}>${s}</option>`).join("")}
+    </select>
+    ${proj.tags.split(",").filter((t) => t.trim()).map((t) => `<span class="tag">${h(t.trim())}</span>`).join("")}
+  </div>
+  ${conflicts.length ? `<div class="card warn"><strong>Conflicting edits.</strong> Dropbox kept two versions of: ${conflicts.map((c) => `<code>${h(c)}</code>`).join(", ")}. Merge them on your computer.</div>` : ""}
+  ${proj.summary ? `<details class="card summary" ${proj.summary.length < 240 ? "open" : ""}><summary>Summary</summary><p>${h(proj.summary)}</p></details>` : ""}
+
+  ${SCHEMA.section_order.map((k) => {
+    const ent = E[k];
+    const items = sections[k];
+    return `<details class="card section" id="${k}" data-key="${k}" ${open.has(k) ? "open" : ""}>
+      <summary><span>${h(ent.plural)}</span><span class="count">${items.length}</span></summary>
+      ${items.map((it) => k === "actions" ? actionRow(it, proj, today) : itemRow(proj, k, it, refs, today)).join("") || `<p class="muted small">None yet.</p>`}
+      <a class="btn small add" href="#/p/${enc(proj.key)}/${k}/new">+ Add ${h(ent.singular.toLowerCase())}</a>
+    </details>`;
+  }).join("")}
+
+  <section class="card" id="recent">
+    <h2>Timeline</h2>
+    <form id="logform" class="logform">
+      <input name="text" placeholder="What did you work on?" required aria-label="Work done">
+      <div class="row-inline">
+        <input type="date" name="date" value="${today}" aria-label="Date">
+        <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" inputmode="decimal" aria-label="Hours">
+        <button class="btn primary">Log</button>
+      </div>
+    </form>
+    ${timeline.map(timelineRow).join("") || `<p class="muted small">Nothing yet.</p>`}
+    <a class="btn small" href="#/p/${enc(proj.key)}/timeline">Full timeline</a>
+  </section>`;
+
+  bindActionToggles();
+  view.querySelectorAll("details.section").forEach((d) => d.addEventListener("toggle", () => {
+    const s = new Set(lsGet("rt.open", ["actions", "hypotheses"]));
+    d.open ? s.add(d.dataset.key) : s.delete(d.dataset.key);
+    lsSet("rt.open", [...s]);
+  }));
+  const anchor = location.hash.split("#")[2];
+  if (anchor) { const el = document.getElementById(anchor); if (el) { el.open = true; el.scrollIntoView(); } }
+
+  document.getElementById("stage").onchange = async (ev) => {
+    const status = ev.target.value;
+    try {
+      await repo.updateProject(proj, { status });
+      await repo.log(proj, `Stage changed: ${proj.status} → ${status}`, "milestone");
+      toast(`Stage: ${status}`);
+      projectView(key);
+    } catch (e) { showError(e); projectView(key); }
+  };
+  document.getElementById("logform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const hours = parseFloat(f.get("hours"));
+    try {
+      await repo.log(proj, f.get("text").trim(), "work", { auto: false, when: f.get("date") || todayIso(), hours: isNaN(hours) || hours < 0 ? null : hours });
+      toast("Logged.");
+      projectView(key);
+    } catch (e) { showError(e); }
+  };
+}
+
+function itemRow(proj, k, it, refs, today) {
+  const ent = E[k];
+  const meta = [];
+  for (const f of ent.fields) {
+    if (f.name === ent.title_field || f.type === "textarea" || f.type === "checkbox" || !it[f.name]) continue;
+    if (f.type === "select") meta.push(`<span class="badge v-${h(String(it[f.name]).replace(/ /g, "-"))}">${h(it[f.name])}</span>`);
+    else if (f.type === "date") {
+      const due = ["due_date", "deadline", "access_expires", "ethics_expires"].includes(f.name) && it[f.name] < today;
+      meta.push(`<span class="${due ? "overdue" : ""}">${h(f.label)}: ${h(it[f.name])}</span>`);
+    } else if (f.type === "ref") meta.push(`<span>${h(f.label)}: ${h(short(refs[f.ref][it[f.name]] || "(deleted)", 40))}</span>`);
+    else if (["authors", "year", "venue", "affiliation", "custodian"].includes(f.name)) meta.push(`<span>${h(short(it[f.name], 50))}</span>`);
+  }
+  const firstText = ent.fields.find((f) => f.type === "textarea" && it[f.name]);
+  return `<a class="line item" id="${k}-${h(it.id)}" href="#/p/${enc(proj.key)}/${k}/${enc(it.id)}">
+    <span><strong>${h(it[ent.title_field])}</strong>
+    ${meta.length ? `<span class="meta small">${meta.join(" ")}</span>` : ""}
+    ${firstText ? `<span class="muted small snippet">${h(short(it[firstText.name], 140))}</span>` : ""}</span></a>`;
+}
+
+function timelineRow(t) {
+  return `<div class="tl ${t.auto ? "auto" : ""} k-${h(t.kind)}"><span class="date">${h(t.date)}</span>
+    <span>${h(t.text)} <span class="muted small">${t.hours ? `· ${t.hours} h ` : ""}${t.by ? `· ${h(t.by)}` : ""}</span></span></div>`;
+}
+
+async function timelineView(key) {
+  const proj = await repo.project(key);
+  if (!proj) return go("#/");
+  const rows = await repo.items(proj, "timeline");
+  view.innerHTML = `<a class="back" href="#/p/${enc(key)}">‹ ${h(proj.title)}</a><h1>Timeline</h1>
+    <section class="card">${rows.map(timelineRow).join("") || `<p class="muted">Nothing yet.</p>`}</section>`;
+}
+
+async function refLookup(proj) {
+  const out = {};
+  for (const k of ["hypotheses", "collaborators", "datasets"]) {
+    out[k] = {};
+    for (const it of await repo.items(proj, k)) out[k][it.id] = it[E[k].title_field];
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ item form
+
+async function itemView(key, ekey, id) {
+  const proj = await repo.project(key);
+  const ent = E[ekey];
+  if (!proj || !ent) return go("#/");
+  const isNew = id === "new";
+  const item = isNew ? null : await repo.item(proj, ekey, id);
+  if (!isNew && !item) { toast("That item no longer exists."); return go(`#/p/${enc(key)}`); }
+  const fromNote = isNew && state.pendingNote && state.pendingNote.dest === ekey ? state.pendingNote : null;
+  const values = item || (fromNote ? fromNote.values : (ekey === "discussions" ? { date: todayIso() } : {}));
+  const refs = await refLookup(proj);
+
+  view.innerHTML = `
+  <a class="back" href="#/p/${enc(key)}#${ekey}">‹ ${h(short(proj.title, 40))}</a>
+  <h1>${isNew ? "Add" : "Edit"} ${h(ent.singular.toLowerCase())}</h1>
+  ${fromNote ? `<p class="card banner">Filing a note from your inbox. Check the details, then save.</p>` : ""}
+  <form id="itemform" class="card form">
+    ${ent.fields.map((f) => fieldHtml(f, values[f.name], refs)).join("")}
+    <div class="row-inline">
+      <button class="btn primary big">Save</button>
+      <a class="btn" href="#/p/${enc(key)}#${ekey}">Cancel</a>
+    </div>
+    ${ekey === "papers" && values.doi ? `<p class="small"><a href="https://doi.org/${h(values.doi)}" target="_blank" rel="noopener">Open DOI ↗</a></p>` : ""}
+    ${ekey === "papers" && safeUrl(values.url) ? `<p class="small"><a href="${h(safeUrl(values.url))}" target="_blank" rel="noopener">Open link ↗</a></p>` : ""}
+  </form>
+  ${isNew ? "" : `<button class="btn danger" id="delete">Delete</button>`}`;
+
+  document.getElementById("itemform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const form = ev.target;
+    const vals = {};
+    const errors = [];
+    for (const f of ent.fields) {
+      const el = form.elements[f.name];
+      if (f.type === "checkbox") { vals[f.name] = el.checked; continue; }
+      let v = el.value.trim();
+      if (f.type !== "textarea") v = v.replace(/\s+/g, " ");
+      if (f.required && !v) errors.push(`${f.label} is required.`);
+      if (f.type === "url" && v && !/^https?:\/\//i.test(v)) v = "https://" + v;
+      vals[f.name] = v;
+    }
+    if (errors.length) return toast(errors.join(" "), { error: true });
+    const btn = form.querySelector("button.primary");
+    btn.disabled = true;
+    try {
+      if (isNew) {
+        await repo.saveItem(proj, ekey, vals);
+        await logAdded(proj, ekey, vals);
+        if (fromNote) { await repo.consumeNote(fromNote.token); state.pendingNote = null; toast("Note filed."); return go("#/inbox"); }
+      } else {
+        await repo.saveItem(proj, ekey, vals, item);
+        for (const sf of SCHEMA.status_fields) {
+          if (sf in vals && vals[sf] !== item[sf]) {
+            const nv = sf === "done" ? (vals[sf] ? "done" : "reopened") : vals[sf];
+            const kind = SCHEMA.milestone_values.includes(nv) ? "milestone" : "change";
+            await repo.log(proj, `${ent.singular} marked ${nv}: ${short(vals[ent.title_field], 80)}`, kind);
+          }
+        }
+      }
+      toast("Saved.");
+      go(`#/p/${enc(key)}#${ekey}`);
+    } catch (e) { showError(e); btn.disabled = false; if (e instanceof ConflictError) itemView(key, ekey, id); }
+  };
+  const del = document.getElementById("delete");
+  if (del) del.onclick = async () => {
+    if (!confirm(`Delete this ${ent.singular.toLowerCase()}?`)) return;
+    try {
+      await repo.deleteItem(item);
+      await repo.log(proj, `Removed ${ent.singular.toLowerCase()}: ${short(item[ent.title_field], 80)}`);
+      go(`#/p/${enc(key)}#${ekey}`);
+    } catch (e) { showError(e); }
+  };
+}
+
+function fieldHtml(f, v, refs) {
+  v = v ?? "";
+  const req = f.required ? ` <span class="req">*</span>` : "";
+  const help = f.help ? `<span class="muted small">${h(f.help)}</span>` : "";
+  if (f.type === "checkbox") return `<label class="check-label"><input type="checkbox" name="${f.name}" ${v ? "checked" : ""}> ${h(f.label)}</label>`;
+  let input;
+  if (f.type === "textarea") input = `<textarea name="${f.name}" rows="4">${h(v)}</textarea>`;
+  else if (f.type === "select") input = `<select name="${f.name}">${f.choices.map((c) => `<option ${c === v ? "selected" : ""}>${h(c)}</option>`).join("")}</select>`;
+  else if (f.type === "ref") input = `<select name="${f.name}"><option value="">— none —</option>${Object.entries(refs[f.ref]).map(([id, label]) => `<option value="${h(id)}" ${id === v ? "selected" : ""}>${h(short(label, 60))}</option>`).join("")}</select>`;
+  else {
+    const type = { date: "date", url: "url", number: "number" }[f.type] || "text";
+    const extra = f.name === "email" ? ` type="email" inputmode="email"` : ` type="${type}"`;
+    input = `<input name="${f.name}"${extra} value="${h(v)}" ${f.required ? "required" : ""}>`;
+  }
+  return `<label>${h(f.label)}${req} ${help}${input}</label>`;
+}
+
+// ------------------------------------------------------------------ new project
+
+function newProjectView() {
+  setActiveTab("home");
+  const pre = state.pendingNote && state.pendingNote.dest === "project" ? state.pendingNote : null;
+  const v = pre ? pre.values : {};
+  view.innerHTML = `
+  <a class="back" href="#/">‹ All projects</a>
+  <h1>New research idea</h1>
+  <form id="pform" class="card form">
+    <label>Title <span class="req">*</span><input name="title" required value="${h(v.title || "")}"></label>
+    <label>Summary <span class="muted small">the question, why it matters</span><textarea name="summary" rows="5">${h(v.summary || "")}</textarea></label>
+    <label>Stage<select name="status">${SCHEMA.project_statuses.map((s) => `<option>${s}</option>`).join("")}</select></label>
+    <label>Tags <span class="muted small">comma separated</span><input name="tags"></label>
+    <p class="muted small">Creates a new folder in <code>${h(repo.roots[0] || "")}</code>.</p>
+    <button class="btn primary big">Create</button>
+  </form>`;
+  document.getElementById("pform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    const title = f.get("title").replace(/\s+/g, " ").trim();
+    if (!title) return;
+    try {
+      const tags = f.get("tags").split(",").map((t) => t.trim()).filter(Boolean).join(", ");
+      const p = await repo.createProject({ title, summary: f.get("summary").trim(), status: f.get("status"), tags });
+      if (pre) { await repo.consumeNote(pre.token); state.pendingNote = null; }
+      go(`#/p/${enc(p.key)}`);
+    } catch (e) { showError(e); }
+  };
+}
+
+// ------------------------------------------------------------------ inbox
+
+const FILE_AS = [
+  ["actions", "Next action / question"], ["log", "Timeline: work done"], ["discussions", "Discussion"],
+  ["papers", "Paper"], ["hypotheses", "Hypothesis"], ["analyses", "Analysis"], ["datasets", "Dataset"],
+  ["collaborators", "Collaborator"], ["opportunities", "Venue or grant"], ["project", "New research idea"],
+];
+
+async function inboxView() {
+  setActiveTab("inbox");
+  const [notes, projects] = await Promise.all([repo.notes(), repo.projects()]);
+  projects.sort((a, b) => a.title.localeCompare(b.title));
+  view.innerHTML = `<h1>Inbox</h1>
+  <p class="muted">Notes saved as text files in an <code>Inbox</code> folder in Dropbox, e.g. from another notes app or the Dropbox app. File each into a project.</p>
+  ${notes.map((n, i) => `
+    <section class="card note">
+      <strong>${h(n.title || "(untitled)")}</strong>
+      <div class="muted small">${h(n.date)} · ${n.project ? `in ${h(n.project.key)}` : "main inbox"}</div>
+      ${n.body ? `<p class="snippet">${h(n.body)}</p>` : ""}
+      <select class="dest" data-i="${i}" aria-label="File as">${FILE_AS.map(([k, l]) => `<option value="${k}" ${k === (n.dest || "actions") ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <select class="proj" data-i="${i}" aria-label="Project">
+        ${n.project ? "" : `<option value="">Choose project…</option>`}
+        ${projects.map((p) => `<option value="${h(p.key)}" ${n.project && n.project.key === p.key ? "selected" : ""}>${h(short(p.title, 40))}</option>`).join("")}
+      </select>
+      <div class="row-inline"><button class="btn primary file" data-i="${i}">File</button><button class="btn danger small discard" data-i="${i}">Delete</button></div>
+    </section>`).join("") || `<section class="card"><p class="muted">Inbox is empty. Use the box on the home screen to capture notes straight into a project.</p></section>`}`;
+
+  view.querySelectorAll("button.file").forEach((b) => (b.onclick = async () => {
+    const n = notes[b.dataset.i];
+    const dest = view.querySelector(`.dest[data-i="${b.dataset.i}"]`).value;
+    const key = view.querySelector(`.proj[data-i="${b.dataset.i}"]`).value;
+    const note = { ...n, date: n.date };
+    if (dest === "project") { state.pendingNote = { dest, token: n.token, values: prefill(note, dest) }; return go("#/new-project"); }
+    if (!key) return toast("Choose a project.", { error: true });
+    const proj = await repo.project(key);
+    try {
+      if (dest === "log") {
+        await repo.log(proj, n.title + (n.body ? `: ${n.body}` : ""), "work", { auto: false, when: n.date });
+        await repo.consumeNote(n.token);
+        toast(`Logged in ${proj.title}.`);
+        return inboxView();
+      }
+      state.pendingNote = { dest, token: n.token, values: prefill(note, dest) };
+      go(`#/p/${enc(key)}/${dest}/new`);
+    } catch (e) { showError(e); }
+  }));
+  view.querySelectorAll("button.discard").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Delete this note?")) return;
+    try { await repo.consumeNote(notes[b.dataset.i].token); inboxView(); } catch (e) { showError(e); }
+  }));
+}
+
+// ------------------------------------------------------------------ search
+
+async function searchView(q) {
+  setActiveTab("search");
+  view.innerHTML = `<h1>Search</h1>
+    <form id="sform"><input type="search" name="q" value="${h(q)}" placeholder="Ideas, papers, people, notes…" autofocus></form>
+    <div id="results">${q ? `<p class="muted">Searching…</p>` : ""}</div>`;
+  document.getElementById("sform").onsubmit = (ev) => { ev.preventDefault(); go(`#/search?q=${enc(new FormData(ev.target).get("q"))}`); };
+  if (!q) return;
+  const needle = q.toLowerCase();
+  const results = [];
+  for (const p of await repo.projects()) {
+    if (`${p.title} ${p.summary} ${p.tags}`.toLowerCase().includes(needle)) results.push(["Project", p.title, `#/p/${enc(p.key)}`, ""]);
+    for (const k of SCHEMA.section_order) {
+      const ent = E[k];
+      const cols = ent.fields.filter((f) => f.type === "text" || f.type === "textarea").map((f) => f.name);
+      for (const it of await repo.items(p, k)) {
+        if (cols.some((c) => String(it[c] || "").toLowerCase().includes(needle))) {
+          results.push([ent.singular, it[ent.title_field], `#/p/${enc(p.key)}/${k}/${enc(it.id)}`, p.title]);
+        }
+      }
+    }
+  }
+  document.getElementById("results").innerHTML = results.length
+    ? `<section class="card">${results.map(([kind, title, link, ptitle]) => `<a class="line" href="${link}"><span><span class="badge">${h(kind)}</span> ${h(short(title, 90))}${ptitle ? `<br><span class="muted small">${h(ptitle)}</span>` : ""}</span></a>`).join("")}</section>`
+    : `<p class="muted">No matches.</p>`;
+}
+
+// ------------------------------------------------------------------ settings
+
+function settingsView() {
+  setActiveTab("settings");
+  const setupUrl = `${redirectUri()}#/setup?key=${enc(settings.appKey)}&roots=${enc(settings.roots.join("|"))}`;
+  view.innerHTML = `<h1>Settings</h1>
+  <form id="setform" class="card form">
+    <label>Your name <span class="muted small">shown on timeline entries</span><input name="name" value="${h(settings.name)}"></label>
+    <label>Project folders in Dropbox <span class="muted small">one per line, e.g. /Research Projects. New projects go in the first.</span>
+      <textarea name="roots" rows="3" autocapitalize="off" spellcheck="false">${h(settings.roots.join("\n"))}</textarea></label>
+    <button class="btn primary">Save</button>
+  </form>
+  <section class="card">
+    <h2>Sync</h2>
+    <p class="muted small">${repo.lastSync ? `Last synced ${new Date(repo.lastSync).toLocaleString()}.` : "Not synced yet."} ${repo.pending ? `${repo.pending} change(s) waiting to upload.` : ""}</p>
+    <button class="btn" id="syncnow">Sync now</button>
+  </section>
+  <section class="card">
+    <h2>Set up another device</h2>
+    <p class="muted small">Open this link on another phone or tablet (yours or a collaborator's) to fill in these settings. It contains your app key and folder names, not your Dropbox password or files.</p>
+    <input readonly value="${h(setupUrl)}" id="setupurl"><button class="btn small" id="copy">Copy link</button>
+  </section>
+  <section class="card">
+    <button class="btn" id="clearcache">Clear data cached on this device</button>
+    <button class="btn danger" id="signout">Sign out of Dropbox</button>
+  </section>`;
+  document.getElementById("setform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(ev.target);
+    settings.name = f.get("name").trim();
+    settings.roots = f.get("roots").split("\n").map((r) => r.trim()).filter(Boolean).map((r) => (r.startsWith("/") ? r : "/" + r));
+    if (!settings.roots.length) settings.roots = DEFAULT_ROOTS;
+    lsSet(LS_SETTINGS, settings);
+    await connect();
+    toast("Saved.");
+    go("#/");
+  };
+  document.getElementById("syncnow").onclick = () => repo.sync().then(() => { toast("Synced."); settingsView(); }).catch(showError);
+  document.getElementById("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(setupUrl); toast("Link copied."); }
+    catch { document.getElementById("setupurl").select(); }
+  };
+  document.getElementById("clearcache").onclick = async () => {
+    if (repo.pending && !confirm(`${repo.pending} change(s) haven't reached Dropbox yet and would be lost. Clear anyway?`)) return;
+    await repo.clearCache();
+    await connect();
+    toast("Cache cleared.");
+    go("#/");
+  };
+  document.getElementById("signout").onclick = async () => {
+    if (repo.pending && !confirm(`${repo.pending} change(s) haven't reached Dropbox yet and would be lost. Sign out anyway?`)) return;
+    await repo.clearCache();
+    dbx.signOut();
+    repo = null;
+    renderStatus();
+    go("#/");
+  };
+}
+
+start().catch(showError);

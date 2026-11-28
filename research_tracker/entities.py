@@ -9,7 +9,6 @@ Short fields are stored in the file's front matter; `textarea` fields are
 stored as `## Label` sections in the body, so the files stay readable.
 """
 from dataclasses import dataclass, field
-from typing import Callable
 
 PROJECT_STATUSES = [
     "seed", "exploring", "active", "writing", "submitted", "published", "parked",
@@ -27,6 +26,34 @@ class Field:
     help: str = ""
 
 
+def make_sort(spec):
+    """Build a sort function from a declarative spec (shared with the phone app, see schema.py).
+
+    dated:  newest `field` first (ties: newest created)
+    due:    soonest `field` first, undated last; optionally items with `first` set go last
+    ranked: by position of `field` in `order` (others last), newest created first within a rank
+    alpha:  by `field`, case-insensitive
+    """
+    kind, fld = spec["type"], spec["field"]
+    if kind == "dated":
+        return lambda items: sorted(
+            items, key=lambda i: (i.get(fld) or "", i.get("created", ""), i.get("id", "")), reverse=True)
+    if kind == "due":
+        def sort(items):
+            items = sorted(items, key=lambda i: i.get("created", ""))
+            items = sorted(items, key=lambda i: (not i.get(fld), i.get(fld) or ""))
+            return sorted(items, key=lambda i: bool(i.get(spec["first"]))) if spec.get("first") else items
+        return sort
+    if kind == "ranked":
+        rank = {v: n for n, v in enumerate(spec["order"])}
+        return lambda items: sorted(
+            sorted(items, key=lambda i: i.get("created", ""), reverse=True),
+            key=lambda i: rank.get(i.get(fld), len(rank)))
+    if kind == "alpha":
+        return lambda items: sorted(items, key=lambda i: (i.get(fld) or "").lower())
+    raise ValueError(f"unknown sort type {kind}")
+
+
 @dataclass
 class Entity:
     key: str            # folder name and URL segment
@@ -34,36 +61,14 @@ class Entity:
     plural: str
     fields: list
     title_field: str    # used in lists and timeline messages
-    sort: Callable = None
+    sort_spec: dict = None
     blurb: str = ""
+
+    def __post_init__(self):
+        self.sort = make_sort(self.sort_spec) if self.sort_spec else None
 
     def body_fields(self):
         return [f for f in self.fields if f.type == "textarea"]
-
-
-def _newest_first(items):
-    return sorted(items, key=lambda i: i.get("created", ""), reverse=True)
-
-
-def _dated_newest_first(date_field):
-    def sort(items):
-        return sorted(items, key=lambda i: (i.get(date_field) or "", i.get("created", ""), i.get("id", "")), reverse=True)
-    return sort
-
-
-def _soonest_first(date_field, first=None):
-    def sort(items):
-        items = sorted(items, key=lambda i: i.get("created", ""))
-        items = sorted(items, key=lambda i: (not i.get(date_field), i.get(date_field) or ""))
-        return sorted(items, key=first) if first else items
-    return sort
-
-
-def _ranked(field_name, order):
-    rank = {v: n for n, v in enumerate(order)}
-    def sort(items):
-        return sorted(_newest_first(items), key=lambda i: rank.get(i.get(field_name), len(rank)))
-    return sort
 
 
 ENTITIES = {
@@ -71,7 +76,7 @@ ENTITIES = {
     for e in [
         Entity(
             key="actions", singular="Next action", plural="Next actions & open questions",
-            title_field="text", sort=_soonest_first("due_date", first=lambda i: bool(i.get("done"))),
+            title_field="text", sort_spec={"type": "due", "field": "due_date", "first": "done"},
             blurb="What to do next, and questions still unanswered.",
             fields=[
                 Field("text", "Description", required=True),
@@ -82,7 +87,7 @@ ENTITIES = {
         ),
         Entity(
             key="hypotheses", singular="Hypothesis", plural="Hypotheses",
-            title_field="statement", sort=_ranked("status", ["open", "revised"]),
+            title_field="statement", sort_spec={"type": "ranked", "field": "status", "order": ["open", "revised"]},
             blurb="Falsifiable claims this project is testing.",
             fields=[
                 Field("statement", "Statement", required=True),
@@ -93,7 +98,7 @@ ENTITIES = {
         ),
         Entity(
             key="datasets", singular="Dataset", plural="Datasets & data access",
-            title_field="name", sort=_ranked("access_status", ["data received", "approved", "submitted", "applying", "identified"]),
+            title_field="name", sort_spec={"type": "ranked", "field": "access_status", "order": ["data received", "approved", "submitted", "applying", "identified"]},
             blurb="Databases you use or need, and where each access application and ethics approval stands.",
             fields=[
                 Field("name", "Name", required=True),
@@ -114,7 +119,7 @@ ENTITIES = {
         ),
         Entity(
             key="analyses", singular="Analysis", plural="Analyses & results",
-            title_field="title", sort=_dated_newest_first("date"),
+            title_field="title", sort_spec={"type": "dated", "field": "date"},
             blurb="Each analysis: the cohort, the model, where the code is, and what the result means for a hypothesis.",
             fields=[
                 Field("title", "Title", required=True),
@@ -131,7 +136,7 @@ ENTITIES = {
         ),
         Entity(
             key="papers", singular="Paper", plural="Papers of interest",
-            title_field="title", sort=_ranked("relevance", ["high", "medium", "low"]),
+            title_field="title", sort_spec={"type": "ranked", "field": "relevance", "order": ["high", "medium", "low"]},
             blurb="Reading list, with notes on why each paper matters here.",
             fields=[
                 Field("title", "Title", required=True),
@@ -147,7 +152,7 @@ ENTITIES = {
         ),
         Entity(
             key="collaborators", singular="Collaborator", plural="Collaborators",
-            title_field="name", sort=lambda items: sorted(items, key=lambda i: i.get("name", "").lower()),
+            title_field="name", sort_spec={"type": "alpha", "field": "name"},
             blurb="People involved in, or worth approaching about, this project.",
             fields=[
                 Field("name", "Name", required=True),
@@ -161,7 +166,7 @@ ENTITIES = {
         ),
         Entity(
             key="discussions", singular="Discussion", plural="Discussions",
-            title_field="topic", sort=_dated_newest_first("date"),
+            title_field="topic", sort_spec={"type": "dated", "field": "date"},
             blurb="Meetings, calls and email threads, with follow-ups.",
             fields=[
                 Field("topic", "Topic", required=True),
@@ -173,7 +178,7 @@ ENTITIES = {
         ),
         Entity(
             key="opportunities", singular="Venue or grant", plural="Venues & funding",
-            title_field="name", sort=_soonest_first("deadline"),
+            title_field="name", sort_spec={"type": "due", "field": "deadline"},
             blurb="Target journals, conferences and funding calls, with deadlines.",
             fields=[
                 Field("name", "Name", required=True),
@@ -193,7 +198,7 @@ SECTION_ORDER = list(ENTITIES)
 # Not a page section: one file per timeline entry, so collaborators never edit the same file.
 TIMELINE = Entity(
     key="timeline", singular="Timeline entry", plural="Timeline", title_field="text",
-    sort=_dated_newest_first("date"),
+    sort_spec={"type": "dated", "field": "date"},
     fields=[
         Field("date", "Date", "date"),
         Field("kind", "Kind", "select", ["work", "milestone", "note", "change", "discussion", "analysis"]),
