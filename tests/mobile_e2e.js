@@ -272,6 +272,12 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.click("#timer-stop");
   await page.locator("#timer[hidden]").waitFor({ state: "attached" });
   check(await page.evaluate(() => localStorage.getItem("rt.timer")) === null, "stopping the timer logs the time");
+  const feed = disk("/Research Projects/_Time tracking.ics");
+  for (let i = 0; i < 40 && !(fs.existsSync(feed) && read("/Research Projects/_Time tracking.ics").includes("Protocol revisions")); i++) {
+    await page.waitForTimeout(250);
+  }
+  check(fs.existsSync(feed) && read("/Research Projects/_Time tracking.ics").includes("Statin use and dementia risk: Study Design"),
+    "timer entries are written to the Outlook time calendar");
 
   // Correct a time entry: give the earlier unclassified-looking entry a different activity
   await page.goto(APP + "#/p/statin-use-and-dementia-risk");

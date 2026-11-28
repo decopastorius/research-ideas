@@ -139,8 +139,16 @@ async function stopTimer() {
     localStorage.removeItem(LS_TIMER);
     renderTimer();
     toast(`Logged ${Math.floor(minutes / 60)}h ${minutes % 60}m in ${short(proj.title, 30)}.`);
+    refreshTimeFeed();
     rerenderIfIdle();
   } catch (e) { showError(e); }
+}
+
+// Keep "_Time tracking.ics" (your time as an Outlook calendar) current; never blocks the UI.
+let feedChain = Promise.resolve();
+function refreshTimeFeed() {
+  if (!repo) return;
+  feedChain = feedChain.then(() => repo.writeTimeFeed()).catch(() => {});
 }
 
 // ------------------------------------------------------------------ startup & sign-in
@@ -497,6 +505,7 @@ async function homeView() {
         document.getElementById("cap-hours").value = "";
         text.value = "";
         toast(`Logged in ${proj.title}.`);
+        refreshTimeFeed();
         return;
       }
       const dest = chosen.dest || chosen.id;
@@ -645,6 +654,7 @@ async function projectView(key) {
       await repo.log(proj, f.get("text").trim(), "work", { auto: false, when: f.get("date") || todayIso(),
         hours: isNaN(hours) || hours < 0 ? null : hours, activity, start: start || "", end: end || "" });
       toast("Logged.");
+      refreshTimeFeed();
       projectView(key);
     } catch (e) { showError(e); }
   };
@@ -746,6 +756,7 @@ async function timeEntryView(key, id) {
       const changed = await repo.amendTimeEntry(proj, entry, {
         date: f.date.value, activity: f.activity.value, start, end, hours, text: f.text.value.trim() });
       toast(changed ? "Corrected. The change is recorded in the entry's history." : "Nothing changed.");
+      refreshTimeFeed();
       go(`#/p/${enc(key)}#recent`);
     } catch (e) { showError(e); }
   };

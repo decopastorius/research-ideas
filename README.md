@@ -260,6 +260,40 @@ Whether work qualifies for SR&ED, and how to present it, is for your SR&ED
 preparer to judge. The app makes sure the evidence exists, is dated and is
 organised by line.
 
+## Outlook (without connecting the app to your organization's account)
+
+### Emails into a project
+1. In Outlook for Mac, keep a mail folder per project.
+2. Drag that folder from Outlook's sidebar into the project's `Correspondence` folder in
+   Dropbox (create it if needed). Outlook saves it as an `.mbox` file. Single emails
+   (`.eml`/`.msg`) work too.
+3. The desktop app reads it the next time it opens, or when you click **Import emails**.
+   It records each email's **date and time, subject, sender and recipients** (never the
+   message), groups replies into one Discussion per conversation, links known collaborators
+   by email address, and deletes the export afterwards. You can turn deletion off in
+   Settings.
+
+Re-exporting the same folder later is fine: emails already recorded are recognised and skipped.
+Exports that changed in the last two minutes are left until Outlook has finished writing them.
+
+### Your tracked time into Outlook
+Every time entry (timer, work log, corrections) is kept as a calendar in
+`_Time tracking.ics`, in your first project folder. Both apps update it.
+
+**Automatic, by subscribing (once):**
+1. In Dropbox, find `_Time tracking.ics`, choose **Share → Copy link**.
+2. In the copied link, change the `dl=0` at the end to `dl=1`.
+3. In Outlook on the web, open **Calendar → Add calendar → Subscribe from web**, paste the
+   link, and name it e.g. "Research time". It also appears in Outlook for Mac.
+
+Outlook refreshes subscribed calendars on its own schedule, usually within a few hours.
+Anyone with the link could see your time entries, so don't share it. Some organizations block
+subscribing to outside calendars; if yours does, use batches.
+
+**Batches:** on the desktop dashboard, **Add N new time entries to Outlook** downloads a file
+with only the entries not sent before. Open it with Outlook (right-click › Open With ›
+Microsoft Outlook).
+
 ## Working with EndNote
 
 - **EndNote → Research Tracker:** in EndNote, select the references and choose

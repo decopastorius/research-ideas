@@ -50,6 +50,19 @@
 </section>
 {% endif %}
 
+<section class="card outlook">
+  <h2>Your time in Outlook</h2>
+  <p class="muted small">Every time entry is kept as a calendar in <code>{{ feed_path }}</code>, updated as you log time.
+    Subscribe to it once from Outlook (see the README) and your tracked time appears there automatically,
+    or add batches yourself:</p>
+  <form method="post" action="{{ url_for('views.outlook_batch') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn {{ 'primary' if new_time }}" {{ 'disabled' if not new_time }}>
+      {{ 'Add %d new time entr%s to Outlook'|format(new_time, 'y' if new_time == 1 else 'ies') if new_time else 'No new time entries to add' }}</button>
+  </form>
+  <span class="muted small">Downloads a file; open it with Outlook (right-click › Open With › Microsoft Outlook).</span>
+</section>
+
 <div class="grid3">
   <section class="card">
     <h2>Upcoming deadlines <span class="muted small">next 90 days</span></h2>

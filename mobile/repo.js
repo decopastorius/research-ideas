@@ -2,6 +2,7 @@
 // with a local cache so the app opens instantly and works offline.
 import { SCHEMA } from "./schema.js";
 import { ApiError, OfflineError } from "./dropbox.js";
+import { FEED, calendar, sinceDate } from "./timecal.js";
 import {
   CONFLICT_RE, bodyFields, decode, encodeMeta, newId, nowIso, parseDoc, parseNote, renderDoc, slugify,
   sortItems, todayIso,
@@ -476,6 +477,24 @@ export class Repo {
   async deleteItem(item) {
     const ent = this.entries.get(item._file);
     if (ent) await this._delete(ent.path);
+  }
+
+  // Rewrite "_Time tracking.ics" in the first project folder if your time entries changed.
+  async writeTimeFeed() {
+    if (!this.roots.length) return false;
+    const since = sinceDate();
+    const items = [];
+    for (const p of await this.projects()) {
+      for (const t of await this.items(p, "timeline")) {
+        if (!t.auto && t.kind === "work" && t.date >= since) items.push([t, p.title]);
+      }
+    }
+    const text = calendar(items);
+    const path = `${this.roots[0]}/${FEED}`;
+    const lower = path.toLowerCase();
+    if (this.entries.has(lower) && (await this.read(lower)) === text) return false;
+    await this._write(this.entries.get(lower)?.path || path, text, "overwrite");
+    return true;
   }
 
   // Correct a time entry; what changed is appended to its change history (same format as the desktop app).

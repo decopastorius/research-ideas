@@ -100,6 +100,10 @@ def test_mobile_end_to_end(tmp_path):
     assert "activity: Data Analysis → Testing" in timed["history"] and "end: 11:30 → 12:00" in timed["history"]
     timer = work["Protocol revisions"]
     assert timer["activity"] == "Study Design" and timer["source"] == "timer" and 1.45 <= timer["hours"] <= 1.55
+    # The phone's calendar file is exactly what the desktop app would write (so they never fight over it).
+    from research_tracker import timecal
+    phone_feed = (root / "_Time tracking.ics").read_bytes().decode("utf-8")
+    assert phone_feed == timecal.calendar(timecal.entries(store))
     written = sred.generate(store, proj)
     assert any("271 Time sheet" in w for w in written)
 
@@ -107,3 +111,35 @@ def test_mobile_end_to_end(tmp_path):
     adopted = {p["title"]: p["status"] for p in old.projects()}
     assert adopted == {"Old cohort study": "active", "Thesis chapter 2": "published"}
     assert old.items(old.project("Old cohort study"), "papers") == []
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_time_calendar_identical_in_both_apps(tmp_path):
+    """Both apps write _Time tracking.ics; identical output means they never fight over it."""
+    import json as _json
+    from research_tracker import timecal
+    entries = [
+        ({"id": "20261110-130500-ab12", "created": "2026-11-10T13:05:00", "date": "2026-11-10", "start": "13:00",
+          "end": "16:30", "hours": 3.5, "activity": "Data Analysis", "source": "timer",
+          "text": "Ran Cox model; checked PH, residuals, and influence — ok"}, "Statin use & dementia"),
+        ({"id": "20261111-090000-cd34", "created": "2026-11-11T18:00:00", "date": "2026-11-11", "start": "",
+          "end": "", "hours": 1.25, "activity": "", "source": "manual",
+          "text": "Leitura de artigos sobre viés de tempo imortal\nsegunda linha " + "é" * 60}, "Projeto São Paulo"),
+        ({"id": "20261112-080000-ef56", "created": "2026-11-12T08:00:00", "date": "2026-11-12", "start": "23:30",
+          "end": "", "hours": 1.5, "activity": "Statistical/Mathematical Modeling", "source": "manual",
+          "text": "Late session crossing midnight"}, "P"),
+    ]
+    py = timecal.calendar(list(reversed(entries)))
+    script = tmp_path / "run.mjs"
+    script.write_text(
+        f"import {{ calendar }} from {_json.dumps('file://' + os.path.join(ROOT, 'mobile', 'timecal.js'))};\n"
+        "let data = ''; process.stdin.on('data', (c) => data += c);\n"
+        "process.stdin.on('end', () => process.stdout.write(calendar(JSON.parse(data))));\n")
+    js = subprocess.run(["node", str(script)], input=_json.dumps([[e, t] for e, t in entries]).encode(),
+                        capture_output=True, check=True).stdout.decode("utf-8")  # bytes: keep \r\n as written
+    assert js == py
+    assert "DTSTART;VALUE=DATE:20261111\r\nDTEND;VALUE=DATE:20261112" in py
+    assert "DTSTART:20261112T233000\r\nDTEND:20261113T010000" in py  # start + hours past midnight
+    assert all(len(line.encode()) <= 75 for line in py.split("\r\n"))
+    assert "SUMMARY:Statin use & dementia: Data Analysis (3.5 h)" in py
+    assert r"Ran Cox model\; checked PH\, residuals" in py.replace("\r\n ", "")

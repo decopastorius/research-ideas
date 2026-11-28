@@ -632,3 +632,20 @@ def test_email_import_eml_and_keep_setting(tmp_path):
     assert (folder / "protocol.eml").exists()  # kept: delete turned off
     assert (folder / "broken.mbox").exists()  # nothing readable in it: never deleted
     assert mailimport.thread_key("RE: Fwd: ENC: Protocol draft") == "protocol draft"
+
+
+def test_time_calendar_feed_and_outlook_batches(env):
+    c, root = env
+    key = c.new_project("Statins")
+    c.post(f"/p/{key}/log", {"text": "Ran model", "date": "2026-11-10", "start": "13:00", "end": "14:30", "activity": "Data Analysis"})
+    feed = root / "_Time tracking.ics"
+    assert feed.exists() and "SUMMARY:Statins: Data Analysis (1.5 h)" in feed.read_text()
+    page = c.text("/")
+    assert "Add 1 new time entry to Outlook" in page
+    r = c.post("/outlook/time.ics")
+    assert r.mimetype == "text/calendar" and b"Ran model" in r.data
+    assert "No new time entries to add" in c.text("/")
+    c.post(f"/p/{key}/log", {"text": "Wrote methods", "date": "2026-11-11", "hours": "2", "activity": "Conclusions"})
+    r = c.post("/outlook/time.ics")
+    assert b"Wrote methods" in r.data and b"Ran model" not in r.data  # only new entries in each batch
+    assert feed.read_text().count("BEGIN:VEVENT") == 2  # the subscription calendar has everything

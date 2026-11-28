@@ -1,0 +1,136 @@
+"""Your logged time as a calendar, for Outlook.
+
+`_Time tracking.ics` (in the first project folder) lists every time entry from the last year.
+Subscribe to it from Outlook through a Dropbox share link and your tracked time shows up as a
+calendar that updates itself. Or export a batch of only the new entries and double-click it to
+add them to your own calendar.
+
+The phone app writes the same file (mobile/timecal.js) with byte-identical output, so the two
+apps never fight over it. Event UIDs start with "rt-" so a later calendar import can tell these
+apart from real meetings.
+"""
+import json
+import os
+from datetime import date, datetime, timedelta
+
+from .store import write_atomic
+
+FEED = "_Time tracking.ics"
+STATE = ".time-exported.json"
+UID_PREFIX = "rt-"
+WINDOW_DAYS = 366
+
+
+def _esc(text):
+    return (str(text).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+            .replace("\r\n", "\\n").replace("\n", "\\n"))
+
+
+def _fold(line):
+    """iCalendar lines are at most 75 bytes; continuation lines start with a space."""
+    out, cur = [], ""
+    for ch in line:
+        if len((cur + ch).encode("utf-8")) > (75 if not out else 74):
+            out.append(cur)
+            cur = ch
+        else:
+            cur += ch
+    out.append(cur)
+    return "\r\n ".join(out)
+
+
+def _stamp(iso):
+    """2026-11-10T13:05:00 -> 20261110T130500"""
+    return iso.replace("-", "").replace(":", "")[:15]
+
+
+def _fmt_hours(h):
+    return f"{h:.2f}".rstrip("0").rstrip(".")
+
+
+def _add_minutes(day, hhmm, minutes):
+    t = datetime.strptime(f"{day} {hhmm}", "%Y-%m-%d %H:%M") + timedelta(minutes=minutes)
+    return t.strftime("%Y-%m-%dT%H:%M:00")
+
+
+def event_lines(entry, project_title):
+    hours = entry.get("hours")
+    activity = entry.get("activity") or "Work"
+    summary = f"{project_title}: {activity}" + (f" ({_fmt_hours(hours)} h)" if hours else "")
+    lines = ["BEGIN:VEVENT", f"UID:{UID_PREFIX}{entry['id']}@research-tracker",
+             f"DTSTAMP:{_stamp(entry.get('created') or entry['date'] + 'T00:00:00')}"]
+    start, end = entry.get("start"), entry.get("end")
+    if start:
+        if not end and hours:
+            end_iso = _add_minutes(entry["date"], start, round(hours * 60))
+        else:
+            end_iso = f"{entry['date']}T{end or start}:00"
+        lines += [f"DTSTART:{_stamp(entry['date'] + 'T' + start + ':00')}", f"DTEND:{_stamp(end_iso)}"]
+    else:
+        d = date.fromisoformat(entry["date"])
+        lines += [f"DTSTART;VALUE=DATE:{d:%Y%m%d}", f"DTEND;VALUE=DATE:{d + timedelta(days=1):%Y%m%d}"]
+    desc = entry.get("text", "") + f"\nLogged in Research Tracker ({entry.get('source') or 'manual'})"
+    lines += [f"SUMMARY:{_esc(summary)}", f"DESCRIPTION:{_esc(desc)}", "CATEGORIES:Research Tracker",
+              "TRANSP:TRANSPARENT", "END:VEVENT"]
+    return lines
+
+
+def entries(store, today=None):
+    """(entry, project title) for every time entry in the window, oldest first."""
+    since = ((today or date.today()) - timedelta(days=WINDOW_DAYS)).isoformat()
+    out = []
+    for proj in store.projects():
+        for t in store.items(proj, "timeline"):
+            if not t["auto"] and t.get("kind") == "work" and t["date"] >= since:
+                out.append((t, proj["title"]))
+    return sorted(out, key=lambda x: (x[0]["date"], x[0].get("start") or "", x[0]["id"]))
+
+
+def calendar(items, name="Research Tracker time"):
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Research Tracker//Time entries//EN", "CALSCALE:GREGORIAN",
+             f"X-WR-CALNAME:{_esc(name)}"]
+    for entry, title in sorted(items, key=lambda x: (x[0]["date"], x[0].get("start") or "", x[0]["id"])):
+        lines += event_lines(entry, title)
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(_fold(line) for line in lines) + "\r\n"
+
+
+def write_feed(store, today=None):
+    """Keep the subscription file up to date. Returns its path (or None without project folders)."""
+    if not store.roots:
+        return None
+    path = os.path.join(store.roots[0], FEED)
+    text = calendar(entries(store, today))
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            if f.read() == text:
+                return path
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    return path
+
+
+def _state_path(store):
+    return os.path.join(store.roots[0], STATE)
+
+
+def exported_ids(store):
+    try:
+        with open(_state_path(store), encoding="utf-8") as f:
+            return set(json.load(f).get("exported", []))
+    except (OSError, ValueError):
+        return set()
+
+
+def new_batch(store, today=None):
+    """Time entries not yet exported in a batch: (calendar text, entries)."""
+    done = exported_ids(store)
+    items = [(e, t) for e, t in entries(store, today) if e["id"] not in done]
+    return calendar(items, "Research Tracker time (new entries)"), items
+
+
+def mark_exported(store, items):
+    done = exported_ids(store) | {e["id"] for e, _ in items}
+    write_atomic(_state_path(store), json.dumps({"exported": sorted(done)}, indent=1))

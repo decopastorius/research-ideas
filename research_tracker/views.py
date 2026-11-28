@@ -6,7 +6,7 @@ from flask import (
     Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for,
 )
 
-from . import inbox, mailimport, ris
+from . import inbox, mailimport, ris, timecal
 from . import settings as settings_mod
 from . import sred
 from .entities import (ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES, SRED_ACTIVITIES,
@@ -103,6 +103,11 @@ def refresh_after_change(response):
     key = (request.view_args or {}).get("key")
     if request.method == "POST" and key and response.status_code < 400 and getattr(g, "store", None):
         refresh_overview(g.store.project(key))
+        if "/log" in request.path or "/timeline/" in request.path:
+            try:
+                timecal.write_feed(g.store)  # keep the Outlook calendar of your time current
+            except OSError:
+                pass
     return response
 
 
@@ -132,6 +137,19 @@ def import_email_now(key):
     if import_email(proj, announce=True) is None:
         flash(f"No email exports waiting in {mailimport.FOLDER}.")
     return redirect(url_for("views.project", key=key) + "#discussions")
+
+
+# --------------------------------------------------------------------------- time entries to Outlook
+
+@bp.route("/outlook/time.ics", methods=("POST",))
+def outlook_batch():
+    """Download time entries not yet sent to Outlook, and remember them as sent."""
+    text, items = timecal.new_batch(g.store)
+    if not items:
+        flash("All your time entries have already been exported.")
+        return redirect(url_for("views.dashboard"))
+    timecal.mark_exported(g.store, items)
+    return download(text, f"Research Tracker time {today()}.ics", "text/calendar")
 
 
 # --------------------------------------------------------------------------- settings
@@ -221,6 +239,10 @@ def dashboard():
                         sred.generate(store, p, y)  # only writes documents whose content changed
                     except ImportError:
                         break  # Word/PDF libraries not installed yet
+        try:
+            timecal.write_feed(store)
+        except OSError:
+            pass
         write_if_changed(store.roots[0], DASHBOARD, render_template(
             "dashboard.md", pipeline=pipeline, statuses=PROJECT_STATUSES, deadlines=deadlines,
             actions=actions, notes=notes, today=today()))
@@ -228,6 +250,7 @@ def dashboard():
         "dashboard.html", pipeline=pipeline, statuses=PROJECT_STATUSES, projects=projects,
         deadlines=deadlines, actions=actions[:25], recent=recent[:10], today=today(),
         tag=tag, all_tags=all_tags, notes=notes, candidates=len(store.candidate_folders()),
+        new_time=len(timecal.new_batch(store)[1]), feed_path=os.path.join(store.roots[0], timecal.FEED),
     )
 
 
