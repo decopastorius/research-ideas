@@ -14,7 +14,8 @@
       </select></label>
     <label>Tags <span class="muted small">comma separated</span>
       <input name="tags" value="{{ project['tags'] if project else request.form.get('tags', '') }}"></label>
-    <label class="check-label"><input type="checkbox" name="sred" value="1" {{ 'checked' if project and project['sred'] }}>
+    <label class="check-label"><input type="checkbox" name="sred" value="1" {{ 'checked' if project and project['sred'] }}
+      onchange="if (this.checked) this.form.querySelector('.sred-fields').open = true">
       SR&amp;ED project <span class="muted small">(track evidence and generate CRA T661 documents)</span></label>
     <details class="sred-fields" {{ 'open' if project and project['sred'] }}>
       <summary>SR&amp;ED details</summary>

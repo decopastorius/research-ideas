@@ -226,6 +226,42 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator("#results .line").first().waitFor();
   check(await page.locator("#results .line", { hasText: "Coffee with Maria" }).count() === 1, "search finds the discussion");
 
+  // 9a. SR&ED: mark the project, log timed work with an activity, use the timer
+  await page.goto(APP + "#/p/statin-use-and-dementia-risk/edit");
+  await page.check('input[name="sred"]');
+  await page.fill('textarea[name="uncertainty"]', "Whether target trial emulation removes immortal time bias.");
+  await page.click("#peditform button.primary");
+  await page.locator("#sred").waitFor();
+  check(await page.locator("#sred h2", { hasText: "SR&ED evidence" }).count() === 1, "SR&ED panel shown once the project is marked");
+  await page.fill('#logform input[name="text"]', "Ran sensitivity analysis");
+  await page.selectOption('#logform select[name="activity"]', "Data Analysis");
+  await page.fill('#logform input[name="start"]', "09:00");
+  await page.fill('#logform input[name="end"]', "11:30");
+  await page.click("#logform button.primary");
+  await page.locator(".tl", { hasText: "Ran sensitivity analysis" }).waitFor();
+  check(await page.locator(".tl", { hasText: "09:00–11:30" }).count() === 1, "timed work entry shows its times");
+  await shot("m-sred");
+
+  await page.goto(APP + "#/");
+  await page.locator('.chip[data-id="log"]').click();
+  await page.selectOption('select[name="cap-activity"]', "Study Design");
+  await page.fill("#cap-text", "Protocol revisions");
+  await page.click("#cap-timer");
+  await page.locator("#timer:not([hidden])").waitFor();
+  // Pretend it has been running for 90 minutes, then stop it.
+  await page.evaluate(() => {
+    const t = JSON.parse(localStorage.getItem("rt.timer"));
+    t.started = new Date(Date.now() - 90 * 60000).toISOString();
+    localStorage.setItem("rt.timer", JSON.stringify(t));
+  });
+  await page.reload();
+  await page.locator("#timer:not([hidden])", { hasText: "1h 30m" }).waitFor();
+  check(true, "timer survives reopening the app and shows elapsed time");
+  await shot("m-timer");
+  await page.click("#timer-stop");
+  await page.locator("#timer[hidden]").waitFor({ state: "attached" });
+  check(await page.evaluate(() => localStorage.getItem("rt.timer")) === null, "stopping the timer logs the time");
+
   // 9b. Point the app at existing folders (/Projetos/Current + /Finished) and add old projects
   await page.goto(APP + "#/folders");
   await page.locator(".line", { hasText: "Projetos" }).click();

@@ -220,6 +220,46 @@ the files, so you can merge them and delete the copy.
 `Research Projects` folder and choose **Make available offline**. Otherwise the
 app may have to wait for files to download.
 
+## SR&ED evidence (CRA form T661)
+
+Tick **SR&ED project** when editing a project, on your phone or computer. You
+can also record its objectives and the three T661 narratives: technological
+uncertainty (line 242), work performed (line 244) and advancements (line 246).
+
+**Time tracking.** Log time against the CRA activity types: Study Design,
+Experimentation, Enrollment, Data Collection, Testing, Data Analysis,
+Statistical/Mathematical Modeling, Preliminary Results and Conclusions. On the
+phone, choose **Work log**, pick the activity and tap **Start timer**. A bar
+shows the running timer (it survives closing the app); tap **Stop** to record
+the time. You can also enter start and end times, or hours, when logging work.
+Time sheets are produced from these entries, so there's nothing to type into a
+spreadsheet.
+
+**Documents.** The desktop app writes Word and PDF evidence into
+`<project>/SR&ED/<year>/`. It does this whenever you open its dashboard, or
+when you click **Generate documents** on a project:
+
+| Line | Document |
+|---|---|
+| 270 | Project plan (as of a date): objectives, uncertainty, hypotheses, planned analyses, data resources |
+| 271 | Time sheet for the year: hours by activity and by month, and every entry with start/end times |
+| 272 | Design of each analysis (as of a date): hypothesis, data source, cohort, model |
+| 273 | Project records for the year: the dated notebook of all work and changes |
+| 276 | Monthly progress report: effort by activity, work done, meeting minutes, analyses, milestones |
+| 277 | Results of each analysis (as of a date): protocol, results, conclusion |
+| — | Evidence index for the year: everything above, plus your own files assigned to lines |
+
+Documents marked "as of a date" are snapshots. When the content changes, a new
+dated file is added and earlier versions are never overwritten. A monthly
+report can still be updated until the 10th of the following month, then it is
+frozen. Use **Assign project files** to tag your own documents (protocols,
+notebooks, reports) with the lines they support. The phone shows the same
+evidence summary and opens the generated PDFs from Dropbox.
+
+Whether work qualifies for SR&ED, and how to present it, is for your SR&ED
+preparer to judge. The app makes sure the evidence exists, is dated and is
+organised by line.
+
 ## Working with EndNote
 
 - **EndNote → Research Tracker:** in EndNote, select the references and choose

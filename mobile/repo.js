@@ -304,7 +304,9 @@ export class Repo {
     for (const [lower, ent] of this.entries) {
       if (lower.startsWith(ref.dirLower + "/") && ent.modified > updated && !basename(lower).startsWith("_")) updated = ent.modified;
     }
-    return { ...ref, meta, title: meta.title || ref.key, status, tags: meta.tags || "", summary: sections.summary || "", updated };
+    const body = Object.fromEntries(SCHEMA.project_fields.map((f) => [f.name, sections[f.name] || ""]));
+    const sred = ["yes", "true", "1"].includes(String(meta.sred || "").toLowerCase());
+    return { ...ref, ...body, meta, title: meta.title || ref.key, status, tags: meta.tags || "", sred, updated };
   }
 
   async createProject({ title, summary = "", status = "seed", tags = "" }) {
@@ -321,11 +323,22 @@ export class Repo {
   }
 
   async updateProject(proj, changes) {
-    const { summary = proj.summary, ...rest } = changes;
-    const meta = { ...proj.meta, ...rest };
+    const body = {}, rest = { ...changes };
+    for (const f of SCHEMA.project_fields) { body[f.name] = f.name in rest ? rest[f.name] : proj[f.name] || ""; delete rest[f.name]; }
+    if ("sred" in rest) rest.sred = rest.sred ? "yes" : "no";
+    const meta = { ...proj.meta, ...rest, updated: nowIso() };
     if (!meta.created) meta.created = nowIso();
     const ent = this.entries.get(proj.file);
-    await this._write(ent.path, renderDoc(meta, SCHEMA.project_fields, { summary }), { rev: ent.rev });
+    await this._write(ent.path, renderDoc(meta, SCHEMA.project_fields, body), { rev: ent.rev });
+  }
+
+  // Generated SR&ED documents (written by the desktop app) for a year: [{name, path}]
+  sredDocs(proj, year) {
+    const prefix = `${proj.dirLower}/sr&ed/${year}/`;
+    return [...this.entries.entries()]
+      .filter(([l, e]) => l.startsWith(prefix) && !e.folder && l.endsWith(".pdf") && !l.slice(prefix.length).includes("/"))
+      .map(([, e]) => ({ name: basename(e.path).replace(/\.pdf$/i, ""), path: e.path }))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   // Folders directly inside a project folder setting that aren't projects yet
@@ -435,9 +448,9 @@ export class Repo {
     if (ent) await this._delete(ent.path);
   }
 
-  async log(proj, text, kind = "change", { auto = true, when = null, hours = null } = {}) {
+  async log(proj, text, kind = "change", { auto = true, when = null, hours = null, activity = "", start = "", end = "", source = "manual" } = {}) {
     await this.saveItem(proj, "timeline", {
-      date: when || todayIso(), kind, by: this.user, hours, auto, text,
+      date: when || todayIso(), kind, by: this.user, hours, auto, text, activity, start, end, source,
     });
   }
 

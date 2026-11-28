@@ -85,6 +85,64 @@ function setActiveTab(name) {
   document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === name));
 }
 
+// ------------------------------------------------------------------ time tracking
+
+const ACTIVITIES = SCHEMA.sred.activities;
+const LS_TIMER = "rt.timer";
+const LS_ACTIVITY = "rt.lastActivity";
+const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+function minutesBetween(start, end) {
+  const m = (t) => { const x = /^(\d{1,2}):(\d{2})$/.exec(t || ""); return x ? Number(x[1]) * 60 + Number(x[2]) : null; };
+  const a = m(start), b = m(end);
+  return a !== null && b !== null && b > a ? b - a : null;
+}
+
+const activitySelect = (name = "activity", selected = lsGet(LS_ACTIVITY, "")) =>
+  `<select name="${name}" aria-label="SR&amp;ED activity"><option value="">SR&amp;ED activity…</option>${
+    ACTIVITIES.map((a) => `<option ${a === selected ? "selected" : ""}>${h(a)}</option>`).join("")}</select>`;
+
+function renderTimer() {
+  const bar = document.getElementById("timer");
+  const t = lsGet(LS_TIMER, null);
+  if (!t || !repo) { bar.hidden = true; return; }
+  const mins = Math.max(0, Math.round((Date.now() - new Date(t.started).getTime()) / 60000));
+  bar.hidden = false;
+  bar.innerHTML = `<span>⏱ <strong>${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m</strong>
+    · ${h(short(t.title, 26))}${t.activity ? ` · ${h(t.activity)}` : ""}</span>
+    <button class="btn small primary" id="timer-stop">Stop</button>`;
+  document.getElementById("timer-stop").onclick = stopTimer;
+}
+setInterval(renderTimer, 30000);
+
+function startTimer(proj, activity, note) {
+  if (lsGet(LS_TIMER, null)) return toast("A timer is already running. Stop it first.", { error: true });
+  lsSet(LS_TIMER, { key: proj.key, title: proj.title, activity, note, started: new Date().toISOString() });
+  if (activity) lsSet(LS_ACTIVITY, activity);
+  renderTimer();
+  toast(`Timer started for ${short(proj.title, 30)}.`);
+}
+
+async function stopTimer() {
+  const t = lsGet(LS_TIMER, null);
+  if (!t) return;
+  const started = new Date(t.started), ended = new Date();
+  const minutes = Math.max(1, Math.round((ended - started) / 60000));
+  const proj = await repo.project(t.key);
+  if (!proj) { localStorage.removeItem(LS_TIMER); renderTimer(); return toast("That project no longer exists.", { error: true }); }
+  const sameDay = todayIso(started) === todayIso(ended);
+  try {
+    await repo.log(proj, t.note || `${t.activity || "Work"} (timer)`, "work", {
+      auto: false, when: todayIso(started), hours: Math.round(minutes / 60 * 100) / 100, activity: t.activity || "",
+      start: hhmm(started), end: sameDay ? hhmm(ended) : "", source: "timer",
+    });
+    localStorage.removeItem(LS_TIMER);
+    renderTimer();
+    toast(`Logged ${Math.floor(minutes / 60)}h ${minutes % 60}m in ${short(proj.title, 30)}.`);
+    rerenderIfIdle();
+  } catch (e) { showError(e); }
+}
+
 // ------------------------------------------------------------------ startup & sign-in
 
 const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -213,6 +271,7 @@ function welcomeView() {
 
 async function route() {
   const { parts, q } = parseHash();
+  renderTimer();
   if (parts[0] === "setup") return setupLink(q);
   if (!repo) return welcomeView();
   try {
@@ -225,6 +284,7 @@ async function route() {
     if (parts[0] === "folders") return await foldersView(q.get("path") || "");
     if (parts[0] === "p" && parts.length === 2) return await projectView(parts[1]);
     if (parts[0] === "p" && parts[2] === "timeline") return await timelineView(parts[1]);
+    if (parts[0] === "p" && parts[2] === "edit") return await projectEditView(parts[1]);
     if (parts[0] === "p" && parts.length === 4) return await itemView(parts[1], parts[2], parts[3]);
     go("#/");
   } catch (e) { showError(e); }
@@ -309,6 +369,11 @@ async function homeView() {
       </select>
       <button class="btn primary" id="cap-save">Save</button>
     </div>
+    <div class="row-inline cap-log" id="cap-log" hidden>
+      ${activitySelect("cap-activity")}
+      <input type="number" id="cap-hours" step="0.25" min="0" placeholder="hrs" inputmode="decimal" aria-label="Hours">
+      <button class="btn" id="cap-timer" type="button">Start timer</button>
+    </div>
   </section>
 
   ${noteCount ? `<a class="card banner" href="#/inbox"><strong>${noteCount} note${noteCount > 1 ? "s" : ""}</strong> in your inbox to file →</a>` : ""}
@@ -342,6 +407,15 @@ async function homeView() {
     chosen = CAPTURE.find((c) => c.id === id) || CAPTURE[0];
     chips.forEach((c) => { const on = c.dataset.id === chosen.id; c.classList.toggle("on", on); c.setAttribute("aria-checked", on); });
     projSel.disabled = chosen.id === "project";
+    document.getElementById("cap-log").hidden = chosen.id !== "log";
+  };
+  document.getElementById("cap-timer").onclick = async () => {
+    const proj = await repo.project(projSel.value);
+    if (!proj) return toast("Create a project first.", { error: true });
+    lsSet(LS_LAST_PROJECT, proj.key);
+    const note = parseNote(text.value);
+    startTimer(proj, view.querySelector('select[name="cap-activity"]').value, note.title + (note.body ? `: ${note.body}` : ""));
+    text.value = "";
   };
   chips.forEach((c) => (c.onclick = () => pick(c.dataset.id)));
   const text = document.getElementById("cap-text");
@@ -368,7 +442,12 @@ async function homeView() {
       if (!proj) { toast("Create a project first.", { error: true }); return; }
       lsSet(LS_LAST_PROJECT, proj.key);
       if (chosen.id === "log") {
-        await repo.log(proj, note.title + (note.body ? `: ${note.body}` : ""), "work", { auto: false });
+        const activity = view.querySelector('select[name="cap-activity"]').value;
+        const hours = parseFloat(document.getElementById("cap-hours").value);
+        if (activity) lsSet(LS_ACTIVITY, activity);
+        await repo.log(proj, note.title + (note.body ? `: ${note.body}` : ""), "work",
+          { auto: false, activity, hours: isNaN(hours) || hours <= 0 ? null : hours });
+        document.getElementById("cap-hours").value = "";
         text.value = "";
         toast(`Logged in ${proj.title}.`);
         return;
@@ -431,6 +510,7 @@ async function projectView(key) {
   const refs = await refLookup(proj);
   const timeline = await repo.items(proj, "timeline", 15);
   const conflicts = repo.conflicts(proj);
+  const sredHtml = proj.sred ? sredPanel(proj, sections, timeline.length ? await repo.items(proj, "timeline") : []) : "";
   if (seq !== routeSeq) return;
   const open = new Set(lsGet("rt.open", ["actions", "hypotheses"]));
 
@@ -442,7 +522,8 @@ async function projectView(key) {
       ${SCHEMA.project_statuses.map((s) => `<option ${s === proj.status ? "selected" : ""}>${s}</option>`).join("")}
     </select>
     ${proj.tags.split(",").filter((t) => t.trim()).map((t) => `<span class="tag">${h(t.trim())}</span>`).join("")}
-    <a class="small" href="https://www.dropbox.com/home${proj.dir.split("/").map(enc).join("/")}" target="_blank" rel="noopener">Open folder in Dropbox ↗</a>
+    <a class="small" href="#/p/${enc(proj.key)}/edit">Edit</a>
+    <a class="small" href="${dropboxUrl(proj.dir)}" target="_blank" rel="noopener">Open folder in Dropbox ↗</a>
   </div>
   ${conflicts.length ? `<div class="card warn"><strong>Conflicting edits.</strong> Dropbox kept two versions of: ${conflicts.map((c) => `<code>${h(c)}</code>`).join(", ")}. Merge them on your computer.</div>` : ""}
   ${proj.summary ? `<details class="card summary" ${proj.summary.length < 240 ? "open" : ""}><summary>Summary</summary><p>${h(proj.summary)}</p></details>` : ""}
@@ -457,14 +538,22 @@ async function projectView(key) {
     </details>`;
   }).join("")}
 
+  ${sredHtml}
+
   <section class="card" id="recent">
     <h2>Timeline</h2>
     <form id="logform" class="logform">
       <input name="text" placeholder="What did you work on?" required aria-label="Work done">
+      ${activitySelect()}
       <div class="row-inline">
         <input type="date" name="date" value="${today}" aria-label="Date">
-        <input type="number" name="hours" step="0.25" min="0" placeholder="hrs" inputmode="decimal" aria-label="Hours">
+        <input type="time" name="start" aria-label="Start time">
+        <input type="time" name="end" aria-label="End time">
+      </div>
+      <div class="row-inline">
+        <input type="number" name="hours" step="0.25" min="0" placeholder="or hours" inputmode="decimal" aria-label="Hours">
         <button class="btn primary">Log</button>
+        <button class="btn" type="button" id="proj-timer">Start timer</button>
       </div>
     </form>
     ${timeline.map(timelineRow).join("") || `<p class="muted small">Nothing yet.</p>`}
@@ -489,16 +578,58 @@ async function projectView(key) {
       projectView(key);
     } catch (e) { showError(e); projectView(key); }
   };
+  document.getElementById("proj-timer").onclick = () => {
+    const form = document.getElementById("logform");
+    startTimer(proj, form.elements.activity.value, form.elements.text.value.trim());
+    form.elements.text.value = "";
+  };
   document.getElementById("logform").onsubmit = async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target);
-    const hours = parseFloat(f.get("hours"));
+    let hours = parseFloat(f.get("hours"));
+    const start = f.get("start"), end = f.get("end"), activity = f.get("activity");
+    const span = minutesBetween(start, end);
+    if ((start || end) && span === null) return toast("Enter both a start and an end time, with the end later.", { error: true });
+    if (span !== null && isNaN(hours)) hours = Math.round(span / 60 * 100) / 100;
+    if (activity) lsSet(LS_ACTIVITY, activity);
     try {
-      await repo.log(proj, f.get("text").trim(), "work", { auto: false, when: f.get("date") || todayIso(), hours: isNaN(hours) || hours < 0 ? null : hours });
+      await repo.log(proj, f.get("text").trim(), "work", { auto: false, when: f.get("date") || todayIso(),
+        hours: isNaN(hours) || hours < 0 ? null : hours, activity, start: start || "", end: end || "" });
       toast("Logged.");
       projectView(key);
     } catch (e) { showError(e); }
   };
+}
+
+const dropboxUrl = (path, file = "") =>
+  `https://www.dropbox.com/home${path.split("/").map(enc).join("/")}${file ? `?preview=${enc(file)}` : ""}`;
+
+function sredPanel(proj, sections, timeline) {
+  const year = new Date().getFullYear();
+  const work = timeline.filter((t) => !t.auto && t.kind === "work" && t.date.startsWith(String(year)));
+  const hours = work.reduce((s, t) => s + (t.hours || 0), 0);
+  const unclassified = work.filter((t) => !t.activity).length;
+  const counts = { ...Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v.length])), timeline: timeline.length };
+  const docs = repo.sredDocs(proj, year);
+  const folder = `${proj.dir}/SR&ED/${year}`;
+  const rows = Object.entries(SCHEMA.sred.lines).map(([line, label]) => {
+    const recs = Object.entries(SCHEMA.sred.section_lines).filter(([k, ls]) => ls.includes(line) && counts[k])
+      .map(([k]) => `${k === "timeline" ? "Timeline entries" : E[k].plural}: ${counts[k]}`);
+    const ds = docs.filter((d) => d.name.startsWith(line + " "));
+    return `<div class="line"><span class="date">${line}</span><span><strong>${h(label)}</strong>
+      <br><span class="muted small">${h(recs.join(" · ") || "No records yet")}</span>
+      ${ds.map((d) => `<br><a class="small" href="${dropboxUrl(folder, d.name + ".pdf")}" target="_blank" rel="noopener">${h(d.name)}</a>`).join("")}</span></div>`;
+  }).join("");
+  const index = docs.find((d) => d.name.startsWith("SR&ED evidence index"));
+  return `<section class="card" id="sred">
+    <h2>SR&amp;ED evidence ${year}</h2>
+    <p class="muted small">${hours ? `${Math.round(hours * 100) / 100} hours logged this year` : "No hours logged this year yet"}${
+      unclassified ? ` · <span class="overdue">${unclassified} without an SR&amp;ED activity</span>` : ""}.</p>
+    ${rows}
+    <p class="small">${index ? `<a href="${dropboxUrl(folder, index.name + ".pdf")}" target="_blank" rel="noopener">Evidence index ${year}</a> · ` : ""}
+      <a href="${dropboxUrl(folder)}" target="_blank" rel="noopener">All documents in Dropbox ↗</a></p>
+    <p class="muted small">Word and PDF documents are created by Research Tracker on your computer and appear here once synced.</p>
+  </section>`;
 }
 
 function itemRow(proj, k, it, refs, today) {
@@ -522,7 +653,8 @@ function itemRow(proj, k, it, refs, today) {
 
 function timelineRow(t) {
   return `<div class="tl ${t.auto ? "auto" : ""} k-${h(t.kind)}"><span class="date">${h(t.date)}</span>
-    <span>${h(t.text)} <span class="muted small">${t.hours ? `· ${t.hours} h ` : ""}${t.by ? `· ${h(t.by)}` : ""}</span></span></div>`;
+    <span>${t.activity ? `<span class="badge">${h(t.activity)}</span> ` : ""}${h(t.text)} <span class="muted small">${
+      t.start ? `${h(t.start)}${t.end ? `–${h(t.end)}` : ""} ` : ""}${t.hours ? `· ${t.hours} h ` : ""}${t.by ? `· ${h(t.by)}` : ""}</span></span></div>`;
 }
 
 async function timelineView(key) {
@@ -636,6 +768,50 @@ function fieldHtml(f, v, refs) {
     input = `<input name="${f.name}"${extra} value="${h(v)}" ${f.required ? "required" : ""}>`;
   }
   return `<label>${h(f.label)}${req} ${help}${input}</label>`;
+}
+
+// ------------------------------------------------------------------ edit project
+
+async function projectEditView(key) {
+  setActiveTab("home");
+  const seq = ++routeSeq;
+  const proj = await repo.project(key);
+  if (seq !== routeSeq) return;
+  if (!proj) return go("#/");
+  const extra = SCHEMA.project_fields.filter((f) => f.name !== "summary");
+  view.innerHTML = `
+  <a class="back" href="#/p/${enc(key)}">‹ ${h(short(proj.title, 40))}</a>
+  <h1>Edit project</h1>
+  <form id="peditform" class="card form">
+    <label>Title <span class="req">*</span><input name="title" required value="${h(proj.title)}"></label>
+    <label>Summary<textarea name="summary" rows="4">${h(proj.summary)}</textarea></label>
+    <label>Stage<select name="status">${SCHEMA.project_statuses.map((s) => `<option ${s === proj.status ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+    <label>Tags <span class="muted small">comma separated</span><input name="tags" value="${h(proj.tags)}"></label>
+    <label class="check-label"><input type="checkbox" name="sred" ${proj.sred ? "checked" : ""}> SR&amp;ED project</label>
+    <details class="sred-fields" ${proj.sred ? "open" : ""}><summary>SR&amp;ED details (CRA T661)</summary>
+      ${extra.map((f) => fieldHtml(f, proj[f.name], {})).join("")}
+    </details>
+    <button class="btn primary big">Save</button>
+  </form>`;
+  const sredBox = document.querySelector('#peditform input[name="sred"]');
+  sredBox.onchange = () => { if (sredBox.checked) document.querySelector("#peditform .sred-fields").open = true; };
+  document.getElementById("peditform").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = ev.target.elements;
+    const title = f.title.value.replace(/\s+/g, " ").trim();
+    if (!title) return;
+    const changes = {
+      title, summary: f.summary.value.trim(), status: f.status.value, sred: f.sred.checked,
+      tags: f.tags.value.split(",").map((t) => t.trim()).filter(Boolean).join(", "),
+    };
+    for (const x of extra) changes[x.name] = f[x.name].value.trim();
+    try {
+      await repo.updateProject(proj, changes);
+      if (changes.status !== proj.status) await repo.log(proj, `Stage changed: ${proj.status} → ${changes.status}`, "milestone");
+      toast("Saved.");
+      go(`#/p/${enc(key)}`);
+    } catch (e) { showError(e); }
+  };
 }
 
 // ------------------------------------------------------------------ new project

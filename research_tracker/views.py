@@ -263,7 +263,7 @@ def sred_panel(proj, sections, timeline):
     docs = sorted((v for v in state.values() if v["file"].startswith(f"{year}/")), key=lambda v: v["file"])
     lines = []
     for line, label in SRED_LINES.items():
-        recs = [f"{counts[k]} {('timeline entries' if k == 'timeline' else ENTITIES[k].plural.lower())}"
+        recs = [f"{'Timeline entries' if k == 'timeline' else ENTITIES[k].plural}: {counts[k]}"
                 for k, ls in SECTION_SRED_LINES.items() if line in ls and counts.get(k)]
         lines.append({"line": line, "label": label, "records": recs, "docs": [d for d in docs if d["line"] == line]})
     return {"year": year, "lines": lines, "hours": sum(e["hours"] or 0 for e in work),

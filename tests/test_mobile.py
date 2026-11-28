@@ -77,6 +77,18 @@ def test_mobile_end_to_end(tmp_path):
     assert new and new["summary"] == "Use long-term care data." and new["status"] == "seed"
     assert not (root / "Inbox" / "Text file.txt").exists()
     assert (root / "Inbox" / "_How to add notes from your phone.txt").exists()
+    # SR&ED fields and time entries written by the phone, read by the desktop code
+    proj = store.project(key)
+    assert proj["sred"] and proj["uncertainty"].startswith("Whether target trial emulation")
+    from research_tracker import sred
+    work = {w["text"]: w for w in sred.work_entries(store.items(proj, "timeline"))}
+    timed = work["Ran sensitivity analysis"]
+    assert (timed["activity"], timed["start"], timed["end"], timed["hours"]) == ("Data Analysis", "09:00", "11:30", 2.5)
+    timer = work["Protocol revisions"]
+    assert timer["activity"] == "Study Design" and timer["source"] == "timer" and 1.45 <= timer["hours"] <= 1.55
+    written = sred.generate(store, proj)
+    assert any("271 Time sheet" in w for w in written)
+
     old = Store([str(dbx / "Projetos" / "Current"), str(dbx / "Projetos" / "Finished")])
     adopted = {p["title"]: p["status"] for p in old.projects()}
     assert adopted == {"Old cohort study": "active", "Thesis chapter 2": "published"}
