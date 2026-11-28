@@ -9,7 +9,7 @@ import {
 } from "./format.js";
 
 const PROJECT_FILE = "project.md";
-const MANAGED_DIRS = new Set([...SCHEMA.section_order, "timeline", SCHEMA.inbox.folder.toLowerCase(), "sr&ed", "correspondence"]);
+const MANAGED_DIRS = new Set([...SCHEMA.section_order, "timeline", SCHEMA.inbox.folder.toLowerCase(), "sr&ed", "correspondence", "activity"]);
 const INBOX = SCHEMA.inbox.folder.toLowerCase();
 const NOTE_EXT = /\.(txt|md)$/i;
 

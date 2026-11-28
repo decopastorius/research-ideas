@@ -26,7 +26,7 @@ FOLDER = "SR&ED"
 STATE = ".sred-state.json"
 TAGS_FILE = "sred-files.md"
 FREEZE_DAY = 10  # monthly reports can still change until this day of the following month
-MANAGED = set(ENTITIES) | {"timeline", "Inbox", FOLDER}
+MANAGED = set(ENTITIES) | {"timeline", "Inbox", FOLDER, "activity"}
 
 
 # --------------------------------------------------------------------------- document model

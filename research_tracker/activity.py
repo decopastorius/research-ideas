@@ -1,0 +1,370 @@
+"""Record file activity in project folders, so time entries can be backed by evidence.
+
+The desktop app checks each project folder about once a minute while it runs:
+
+* every file you save (documents, code, data notes...) is recorded with its save time;
+* every commit in a git repository inside the project is recorded with its time and message.
+
+Only names, times and commit messages are recorded, never contents. Events are appended to
+<project>/activity/YYYY-MM.jsonl (one writer: this computer), and grouped into work sessions in
+<project>/activity/sessions.json, which both apps read:
+
+* a session that overlaps a time entry is that entry's evidence;
+* a session with no time entry is offered as a prompt ("log this work?").
+
+Folders the app manages (its sections, timeline, Inbox, SR&ED, activity...) are ignored, as are
+hidden files, temporary files and typical tool folders (.git internals, node_modules, ...).
+"""
+import json
+import os
+import subprocess
+import threading
+import time
+from datetime import date, datetime, timedelta
+
+from .entities import ENTITIES
+from .store import write_atomic
+
+FOLDER = "activity"
+SESSIONS = "sessions.json"
+DISMISSED = "dismissed"
+GAP_MINUTES = 60          # saves further apart than this start a new session
+TOLERANCE_MINUTES = 15    # how far outside a time entry a save still counts as part of it
+PROMPT_AFTER_MINUTES = 30  # don't ask about a session until it has been quiet this long
+SESSION_DAYS = 60
+BACKFILL_FILE_DAYS = 7     # on first look at a project, recent saves are recorded too
+BACKFILL_COMMIT_DAYS = 60
+
+APP_DIRS = set(ENTITIES) | {"timeline", "inbox", "sr&ed", FOLDER, "correspondence"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".rproj.user", "renv", ".venv", "venv", ".ipynb_checkpoints",
+             ".pytest_cache", ".mypy_cache", ".idea", ".vscode"}
+SKIP_FILES = {"project.md", "_overview.md", "sred-files.md", ".ds_store", "thumbs.db", "desktop.ini"}
+
+
+def _iso(ts):
+    return datetime.fromtimestamp(ts).isoformat(timespec="seconds")
+
+
+def _skip_file(name):
+    low = name.lower()
+    return (low.startswith((".", "~$", ".~")) or low in SKIP_FILES or low.endswith((".tmp", ".swp", ".lock", "~"))
+            or "conflicted copy" in low)
+
+
+def scan_files(path):
+    """{relative path: mtime} for your own files in a project folder."""
+    out = {}
+    for dirpath, dirnames, filenames in os.walk(path):
+        rel_dir = os.path.relpath(dirpath, path)
+        keep = []
+        for d in dirnames:
+            low = d.lower()
+            if low.startswith(".") or low in SKIP_DIRS or (rel_dir == "." and low in APP_DIRS):
+                continue
+            keep.append(d)
+        dirnames[:] = keep
+        for n in filenames:
+            if _skip_file(n):
+                continue
+            full = os.path.join(dirpath, n)
+            try:
+                out[os.path.normpath(os.path.join(rel_dir, n)).replace(os.sep, "/")] = os.path.getmtime(full)
+            except OSError:
+                pass
+    return out
+
+
+def find_repos(path):
+    """Git repositories inside a project folder (relative paths, '.' for the folder itself)."""
+    repos = []
+    for dirpath, dirnames, _ in os.walk(path):
+        if ".git" in dirnames or os.path.isfile(os.path.join(dirpath, ".git")):
+            repos.append(os.path.relpath(dirpath, path).replace(os.sep, "/"))
+        rel_dir = os.path.relpath(dirpath, path)
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in SKIP_DIRS
+                       and not (rel_dir == "." and d.lower() in APP_DIRS)]
+    return repos
+
+
+def git_commits(repo_path, since_days):
+    """[(iso time, short hash, subject)] of commits in the last `since_days` days; [] if git isn't available."""
+    try:
+        r = subprocess.run(["git", "-C", repo_path, "log", f"--since={since_days} days ago", "--all",
+                            "--format=%h%x1f%aI%x1f%s"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if r.returncode != 0:
+        return []
+    out = []
+    for line in r.stdout.splitlines():
+        parts = line.split("\x1f")
+        if len(parts) == 3:
+            try:
+                when = datetime.fromisoformat(parts[1]).astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
+            except ValueError:
+                continue
+            out.append((when, parts[0], parts[2]))
+    return out
+
+
+# --------------------------------------------------------------------------- the log
+
+def _log_path(proj, month):
+    return os.path.join(proj["path"], FOLDER, f"{month}.jsonl")
+
+
+def append_events(proj, events):
+    by_month = {}
+    for e in events:
+        by_month.setdefault(e["t"][:7], []).append(e)
+    for month, evs in by_month.items():
+        path = _log_path(proj, month)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            for e in sorted(evs, key=lambda e: e["t"]):
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+
+
+def read_events(proj, since_iso):
+    out = []
+    folder = os.path.join(proj["path"], FOLDER)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl") and n[:7] >= since_iso[:7])
+    except OSError:
+        return []
+    for n in names:
+        with open(os.path.join(folder, n), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if e.get("t", "") >= since_iso:
+                    out.append(e)
+    return sorted(out, key=lambda e: e["t"])
+
+
+# --------------------------------------------------------------------------- scanning
+
+class Watcher:
+    """Remembers what it has seen (on this computer, outside Dropbox) and logs what changed."""
+
+    def __init__(self, state_path):
+        self.state_path = state_path
+        try:
+            with open(state_path, encoding="utf-8") as f:
+                self.state = json.load(f)
+        except (OSError, ValueError):
+            self.state = {}
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
+        write_atomic(self.state_path, json.dumps(self.state))
+
+    def scan_project(self, proj, now=None):
+        """Log new saves and commits in one project; returns the number of new events."""
+        now = now or time.time()
+        st = self.state.setdefault(proj["path"], {})
+        first = "files" not in st
+        files = scan_files(proj["path"])
+        old = st.get("files", {})
+        events = []
+        cutoff = now - BACKFILL_FILE_DAYS * 86400
+        for rel, mtime in files.items():
+            prev = old.get(rel)
+            if (prev is None and not first) or (prev is not None and mtime > prev + 1) or (first and mtime >= cutoff):
+                if mtime <= now + 60:
+                    events.append({"t": _iso(mtime), "kind": "file", "path": rel})
+        st["files"] = files
+        seen = set(st.get("commits", []))
+        for repo in find_repos(proj["path"]):
+            for when, short, subject in git_commits(os.path.join(proj["path"], repo), BACKFILL_COMMIT_DAYS):
+                key = f"{repo}:{short}"
+                if key not in seen:
+                    seen.add(key)
+                    events.append({"t": when, "kind": "commit", "repo": repo, "hash": short, "msg": subject})
+        st["commits"] = sorted(seen)[-5000:]
+        if events:
+            append_events(proj, events)
+        write_sessions(proj)
+        return len(events)
+
+    def scan_all(self, store):
+        n = 0
+        for proj in store.projects():
+            if proj["writable"]:
+                try:
+                    n += self.scan_project(proj)
+                except OSError:
+                    continue
+        self.save()
+        return n
+
+
+# --------------------------------------------------------------------------- sessions
+
+def build_sessions(events):
+    sessions, cur = [], None
+    for e in events:
+        t = datetime.fromisoformat(e["t"])
+        if cur and (t - cur["_end"]) <= timedelta(minutes=GAP_MINUTES):
+            cur["events"].append(e)
+            cur["_end"] = t
+        else:
+            cur = {"id": e["t"].replace(":", "").replace("-", ""), "events": [e], "_start": t, "_end": t}
+            sessions.append(cur)
+    out = []
+    for s in sessions:
+        evs = s["events"]
+        latest = {}
+        for e in evs:  # one line per file: its last save in the session
+            if e["kind"] == "file":
+                latest[e["path"]] = e["t"]
+        out.append({
+            "id": s["id"], "date": s["_start"].date().isoformat(),
+            "start": s["_start"].isoformat(timespec="seconds"), "end": s["_end"].isoformat(timespec="seconds"),
+            "files": [{"path": p, "t": t} for p, t in sorted(latest.items(), key=lambda x: x[1])],
+            "commits": [{"t": e["t"], "repo": e["repo"], "hash": e["hash"], "msg": e["msg"]} for e in evs if e["kind"] == "commit"],
+        })
+    return out
+
+
+def write_sessions(proj, today=None):
+    since = ((today or date.today()) - timedelta(days=SESSION_DAYS)).isoformat()
+    sessions = build_sessions(read_events(proj, since))
+    path = os.path.join(proj["path"], FOLDER, SESSIONS)
+    text = json.dumps({"sessions": sessions}, ensure_ascii=False, indent=1)
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_atomic(path, text)
+
+
+def load_sessions(proj):
+    try:
+        with open(os.path.join(proj["path"], FOLDER, SESSIONS), encoding="utf-8") as f:
+            return json.load(f).get("sessions", [])
+    except (OSError, ValueError):
+        return []
+
+
+def suggested_times(session):
+    """(start, end) "HH:MM" for logging a session: rounded out to the quarter hour, at least 15 minutes."""
+    lo, hi = datetime.fromisoformat(session["start"]), datetime.fromisoformat(session["end"])
+    lo = lo.replace(minute=lo.minute - lo.minute % 15, second=0)
+    hi = hi.replace(second=0) + timedelta(minutes=(15 - hi.minute % 15) % 15)
+    if hi <= lo:
+        hi = lo + timedelta(minutes=15)
+    if hi.date() != lo.date():
+        hi = lo.replace(hour=23, minute=59)
+    return lo.strftime("%H:%M"), hi.strftime("%H:%M")
+
+
+def describe(session, n=4):
+    """A short description of what was worked on, for prefilling a time entry."""
+    names = [f["path"].rsplit("/", 1)[-1] for f in session["files"]]
+    msgs = [c["msg"] for c in session["commits"]]
+    parts = []
+    if names:
+        parts.append("Worked on " + ", ".join(names[:n]) + (f" (+{len(names) - n} more)" if len(names) > n else ""))
+    if msgs:
+        parts.append("commits: " + "; ".join(msgs[:3]))
+    return "; ".join(parts) or "Work"
+
+
+def dismissed(proj):
+    try:
+        return {os.path.splitext(n)[0] for n in os.listdir(os.path.join(proj["path"], FOLDER, DISMISSED))}
+    except OSError:
+        return set()
+
+
+def dismiss(proj, session_id):
+    folder = os.path.join(proj["path"], FOLDER, DISMISSED)
+    os.makedirs(folder, exist_ok=True)
+    write_atomic(os.path.join(folder, f"{session_id}.txt"), f"Dismissed {datetime.now():%Y-%m-%d %H:%M}\n")
+
+
+# --------------------------------------------------------------------------- matching to time entries
+
+def entry_window(entry):
+    """(start, end) datetimes of a time entry, or None if it has no times."""
+    if not entry.get("start"):
+        return None
+    try:
+        start = datetime.fromisoformat(f"{entry['date']}T{entry['start']}")
+        if entry.get("end"):
+            end = datetime.fromisoformat(f"{entry['date']}T{entry['end']}")
+        elif entry.get("hours"):
+            end = start + timedelta(minutes=round(entry["hours"] * 60))
+        else:
+            end = start
+    except ValueError:
+        return None
+    return start, max(end, start)
+
+
+def evidence_for(entry, sessions):
+    """Files saved and commits made during a time entry (with a little slack either side)."""
+    win = entry_window(entry)
+    if not win:
+        return {"files": [], "commits": []}
+    lo, hi = win[0] - timedelta(minutes=TOLERANCE_MINUTES), win[1] + timedelta(minutes=TOLERANCE_MINUTES)
+    files, commits = {}, []
+    for s in sessions:
+        for f in s["files"]:
+            if lo <= datetime.fromisoformat(f["t"]) <= hi:
+                files[f["path"]] = f["t"]
+        commits += [c for c in s["commits"] if lo <= datetime.fromisoformat(c["t"]) <= hi]
+    return {"files": [{"path": p, "t": t} for p, t in sorted(files.items(), key=lambda x: x[1])], "commits": commits}
+
+
+def covered(session, entries):
+    s_lo, s_hi = datetime.fromisoformat(session["start"]), datetime.fromisoformat(session["end"])
+    for e in entries:
+        if e["auto"] or e.get("kind") != "work":
+            continue
+        win = entry_window(e)
+        if win is None:
+            if e["date"] == session["date"]:
+                return True  # an entry without times on that day may well be this work
+            continue
+        if win[0] - timedelta(minutes=TOLERANCE_MINUTES) <= s_hi and s_lo <= win[1] + timedelta(minutes=TOLERANCE_MINUTES):
+            return True
+    return False
+
+
+def unlogged(store, proj, now=None):
+    """Recent work sessions with no time entry, that haven't been dismissed."""
+    now = now or datetime.now()
+    entries = store.items(proj, "timeline")
+    gone = dismissed(proj)
+    since = (now - timedelta(days=14)).isoformat()
+    return [s for s in load_sessions(proj)
+            if s["end"] >= since and datetime.fromisoformat(s["end"]) <= now - timedelta(minutes=PROMPT_AFTER_MINUTES)
+            and s["id"] not in gone and not covered(s, entries)]
+
+
+# --------------------------------------------------------------------------- background thread
+
+def start_background(get_store, state_path, interval=60):
+    """Scan all projects every `interval` seconds in a daemon thread."""
+    watcher = Watcher(state_path)
+
+    def loop():
+        while True:
+            try:
+                store = get_store()
+                if store and store.roots:
+                    watcher.scan_all(store)
+            except Exception:  # never let a bad file stop the watcher
+                pass
+            time.sleep(interval)
+
+    t = threading.Thread(target=loop, name="activity-watcher", daemon=True)
+    t.start()
+    return t

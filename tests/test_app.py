@@ -667,3 +667,87 @@ def test_non_sred_time_kept_out_of_sred_totals(env):
     assert "Non-SR&ED" in text and "(not classified)" in text
     page = c.text(f"/p/{key}")
     assert "1 without an SR&amp;ED activity" in page  # Non-SR&ED counts as classified
+
+
+# --------------------------------------------------------------------------- file activity
+
+import subprocess as _sp
+from datetime import datetime as _dt, timedelta as _td
+
+from research_tracker import activity
+
+
+def _touch(path, when):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        path.write_text("x")
+    ts = when.timestamp()
+    os.utime(path, (ts, ts))
+
+
+def test_activity_watcher_records_saves_and_commits(tmp_path):
+    from research_tracker.store import Store
+    root = tmp_path / "Projetos" / "Current"
+    root.mkdir(parents=True)
+    s = Store([str(root)], "A")
+    key = s.create_project("Statins")
+    proj = s.project(key)
+    pdir = root / key
+    now = _dt(2026, 11, 20, 18, 0)
+    _touch(pdir / "manuscript" / "draft.docx", now - _td(days=2))      # recent: backfilled on first look
+    _touch(pdir / "manuscript" / "old.docx", now - _td(days=40))       # old: not backfilled
+    _touch(pdir / "papers" / "mine.md", now - _td(hours=1))            # app-managed folder: ignored
+    _touch(pdir / "code" / ".Rhistory", now - _td(hours=1))            # hidden: ignored
+    repo = pdir / "code"
+    _sp.run(["git", "init", "-q", str(repo)], check=True)
+    _touch(repo / "analysis.R", now - _td(hours=3))
+    env = {**os.environ, "GIT_AUTHOR_DATE": (now - _td(hours=3)).isoformat(), "GIT_COMMITTER_DATE": (now - _td(hours=3)).isoformat(),
+           "GIT_AUTHOR_NAME": "A", "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_NAME": "A", "GIT_COMMITTER_EMAIL": "a@x"}
+    _sp.run(["git", "-C", str(repo), "add", "."], check=True, env=env)
+    _sp.run(["git", "-C", str(repo), "commit", "-q", "-m", "Cox model with grace period"], check=True, env=env)
+
+    w = activity.Watcher(str(tmp_path / "state.json"))
+    assert w.scan_project(proj, now=now.timestamp()) >= 3
+    evs = activity.read_events(proj, "2026-01-01")
+    paths = {e.get("path") for e in evs if e["kind"] == "file"}
+    assert paths == {"manuscript/draft.docx", "code/analysis.R"}
+    assert any(e["kind"] == "commit" and e["msg"] == "Cox model with grace period" and e["repo"] == "code" for e in evs)
+
+    # Nothing new: nothing logged. A new save: logged at its save time.
+    assert w.scan_project(proj, now=now.timestamp()) == 0
+    _touch(pdir / "manuscript" / "draft.docx", now - _td(minutes=10))
+    (pdir / "manuscript" / "draft.docx").write_text("edited")
+    os.utime(pdir / "manuscript" / "draft.docx", ((now - _td(minutes=10)).timestamp(),) * 2)
+    assert w.scan_project(proj, now=now.timestamp()) == 1
+    sessions = activity.load_sessions(proj)
+    assert sessions and any(f["path"] == "manuscript/draft.docx" for s in sessions for f in s["files"])
+
+
+def test_sessions_link_to_time_entries_and_prompt_when_unlogged(tmp_path):
+    from research_tracker.store import Store
+    s = Store([str(tmp_path)], "A")
+    key = s.create_project("P")
+    proj = s.project(key)
+    base = _dt(2026, 11, 20)
+    activity.append_events(proj, [
+        {"t": (base + _td(hours=9, minutes=5)).isoformat(), "kind": "file", "path": "code/a.R"},
+        {"t": (base + _td(hours=9, minutes=50)).isoformat(), "kind": "commit", "repo": "code", "hash": "abc123", "msg": "Fit model"},
+        {"t": (base + _td(hours=10, minutes=10)).isoformat(), "kind": "file", "path": "code/a.R"},
+        # 2.5 hours later: a separate session with no time entry
+        {"t": (base + _td(hours=14, minutes=2)).isoformat(), "kind": "file", "path": "draft.docx"},
+        {"t": (base + _td(hours=15, minutes=40)).isoformat(), "kind": "file", "path": "draft.docx"},
+    ])
+    activity.write_sessions(proj, today=base.date())
+    sessions = activity.load_sessions(proj)
+    assert [(x["start"][11:16], x["end"][11:16]) for x in sessions] == [("09:05", "10:10"), ("14:02", "14:02"), ("15:40", "15:40")]
+    assert activity.suggested_times(sessions[0]) == ("09:00", "10:15") and activity.suggested_times(sessions[1]) == ("14:00", "14:15")
+    assert activity.describe(sessions[0]) == "Worked on a.R; commits: Fit model"
+    s.log(proj, "Modelling", "work", auto=False, when="2026-11-20", hours=1, activity="Data Analysis", start="09:00", end="10:00")
+    entry = next(t for t in s.items(proj, "timeline") if t["text"] == "Modelling")
+    ev = activity.evidence_for(entry, sessions)
+    assert [f["path"] for f in ev["files"]] == ["code/a.R"] and ev["commits"][0]["msg"] == "Fit model"  # 10:10 within slack
+    later = base + _td(days=1)
+    pending = activity.unlogged(s, proj, now=later)
+    assert all(x["start"] >= "2026-11-20T14" for x in pending) and pending
+    activity.dismiss(proj, pending[0]["id"])
+    assert len(activity.unlogged(s, proj, now=later)) == len(pending) - 1
