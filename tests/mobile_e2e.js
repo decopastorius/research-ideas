@@ -290,6 +290,11 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator("a.tl.editable", { hasText: "corrected" }).first().waitFor();
   check(true, "a time entry can be corrected on the phone");
 
+  // Settings shows where the Outlook time calendar is, and can create it on demand
+  await page.goto(APP + "#/settings");
+  await page.locator("#outlook", { hasText: "_Time tracking.ics" }).waitFor();
+  check(await page.locator("#outlook", { hasText: "It exists" }).count() === 1, "Settings shows the time calendar file");
+
   // 9b. Point the app at existing folders (/Projetos/Current + /Finished) and add old projects
   await page.goto(APP + "#/folders");
   await page.locator(".line", { hasText: "Projetos" }).click();

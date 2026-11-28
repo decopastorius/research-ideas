@@ -3,6 +3,7 @@ import { APP_VERSION, DROPBOX_APP_KEY, DEFAULT_ROOTS } from "./config.js";
 import { AuthError, Dropbox, OfflineError } from "./dropbox.js";
 import { ConflictError, ReadOnlyError, Repo, entityFor } from "./repo.js";
 import { parseNote, prefill, todayIso } from "./format.js";
+import { FEED } from "./timecal.js";
 
 const E = SCHEMA.entities;
 const LS_SETTINGS = "rt.settings";
@@ -1154,6 +1155,19 @@ function settingsView() {
     <p class="muted small">${repo.lastSync ? `Last synced ${new Date(repo.lastSync).toLocaleString()}.` : "Not synced yet."} ${repo.pending ? `${repo.pending} change(s) waiting to upload.` : ""}</p>
     <button class="btn" id="syncnow">Sync now</button>
   </section>
+  <section class="card" id="outlook">
+    <h2>Your time in Outlook</h2>
+    ${(() => {
+      const path = `${repo.roots[0] || ""}/${FEED}`;
+      const exists = repo.entries.has(path.toLowerCase());
+      return `<p class="small">Calendar file: <code>${h(path)}</code><br>
+        <span class="${exists ? "" : "overdue"}">${exists ? "It exists and updates whenever you log time." : "Not created yet."}</span></p>
+        <div class="row-inline"><button class="btn ${exists ? "" : "primary"}" id="makefeed">${exists ? "Update now" : "Create it now"}</button>
+        ${exists ? `<a class="btn" href="${dropboxUrl(repo.roots[0])}" target="_blank" rel="noopener">Show in Dropbox ↗</a>` : ""}</div>
+        <p class="muted small">To see it in Outlook: in Dropbox, share the file (Copy link), change <code>dl=0</code> at the end
+          of the link to <code>dl=1</code>, then in Outlook on the web choose Calendar › Add calendar › Subscribe from web.</p>`;
+    })()}
+  </section>
   <section class="card">
     <h2>Set up another device</h2>
     <p class="muted small">Open this link on another phone or tablet (yours or a collaborator's) to fill in these settings. It contains your app key and folder names, not your Dropbox password or files.</p>
@@ -1174,6 +1188,14 @@ function settingsView() {
     await connect();
     toast("Saved.");
     go("#/");
+  };
+  document.getElementById("makefeed").onclick = async (ev) => {
+    ev.currentTarget.disabled = true;
+    try {
+      const written = await repo.writeTimeFeed();
+      toast(written ? "Time calendar saved to Dropbox." : "Already up to date.");
+      settingsView();
+    } catch (e) { showError(e); }
   };
   document.getElementById("syncnow").onclick = () => repo.sync().then(() => { toast("Synced."); settingsView(); }).catch(showError);
   document.getElementById("copy").onclick = async () => {
