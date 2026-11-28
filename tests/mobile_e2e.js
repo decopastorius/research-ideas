@@ -13,7 +13,8 @@ const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers
   "access-control-allow-methods": "POST, GET, OPTIONS", "access-control-expose-headers": "*" };
 
 let offline = false;
-let tokenMode = "ok"; // "busy": token renewal fails temporarily; "revoked": the user disconnected the app
+let tokenMode = "ok";
+let lastChallenge = null; // PKCE: the verifier sent at the end must match the challenge sent at the start // "busy": token renewal fails temporarily; "revoked": the user disconnected the app
 const calls = [];
 const disk = (p) => path.join(DBX, ...p.split("/").filter(Boolean));
 const rev = (file) => crypto.createHash("sha1").update(fs.readFileSync(file)).digest("hex").slice(0, 16);
@@ -46,7 +47,8 @@ async function dropbox(route) {
   calls.push(ep);
   if (ep === "/oauth2/token") {
     const p = new URLSearchParams(req.postData());
-    if (p.get("grant_type") === "authorization_code" && (p.get("code") !== "TESTCODE" || !p.get("code_verifier"))) {
+    const verifierOk = (v) => crypto.createHash("sha256").update(v || "").digest("base64url") === lastChallenge;
+    if (p.get("grant_type") === "authorization_code" && (p.get("code") !== "TESTCODE" || !verifierOk(p.get("code_verifier")))) {
       return route.fulfill({ status: 400, headers: CORS, body: JSON.stringify({ error_description: "bad code" }) });
     }
     if (p.get("grant_type") === "refresh_token" && tokenMode === "busy") return route.fulfill({ status: 503, headers: CORS, body: "busy" });
@@ -110,6 +112,7 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await ctx.route("https://*.dropboxapi.com/**", dropbox);
   await ctx.route("https://www.dropbox.com/oauth2/authorize**", (route) => {
     const u = new URL(route.request().url());
+    lastChallenge = u.searchParams.get("code_challenge");
     check(u.searchParams.get("code_challenge_method") === "S256" && u.searchParams.get("token_access_type") === "offline",
       "authorize URL uses PKCE with offline access");
     if (!u.searchParams.get("redirect_uri")) {
@@ -132,6 +135,10 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   // 1. Sign in
   await page.goto(APP);
   await page.fill("#appkey", "testkey");
+  await page.locator("#appkey").blur();
+  // The link must be ready *before* the tap: iPhone blocks windows opened after waiting.
+  await page.locator('#signin[href^="https://www.dropbox.com/oauth2/authorize"]').waitFor({ state: "attached" });
+  check(true, "sign-in link is prepared before it's tapped");
   await shot("m-welcome");
   await page.click("#signin");
   await page.locator(".capture").waitFor();
@@ -313,10 +320,15 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.reload();
   await page.locator("#getcode").waitFor();
   check(await page.locator("text=Sign in once with a code").count() === 1, "home-screen app leads with code sign-in");
+  await page.locator('#getcode[href^="https://www.dropbox.com"]').waitFor({ state: "attached" });
+  check(await page.locator("#getcode").evaluate((a) => a.tagName === "A" && a.target === "_blank"),
+    "'Get a code' is a ready-made link (opens on iPhone)");
   const [popup] = await Promise.all([ctx.waitForEvent("page"), page.click("#getcode")]);
   const authUrl = new URL(popup.url());
   check(authUrl.hostname === "www.dropbox.com" && !authUrl.searchParams.has("redirect_uri"), "code sign-in asks Dropbox to show a code");
   await popup.close();
+  await page.reload(); // iPhone may reload the app while you're in Dropbox
+  await page.locator("#code").waitFor();
   await page.fill("#code", "TESTCODE");
   await page.click("#usecode");
   await page.locator(".capture").waitFor();

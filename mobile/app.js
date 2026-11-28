@@ -226,16 +226,16 @@ function welcomeView() {
         <li>Copy the code Dropbox shows, then tap <strong>Done</strong> (top left) to come back here.</li>
         <li>Paste it below and tap <strong>Sign in</strong>.</li>
       </ol>
-      <button class="btn primary big" id="getcode">Get a code</button>
+      <a class="btn primary big" id="getcode" target="_blank" rel="noopener" aria-disabled="true">Get a code</a>
       <input id="code" placeholder="Paste the code" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn primary big" id="usecode">Sign in</button>
-      <details><summary class="small">Other way: connect directly</summary><button class="btn" id="signin">Connect Dropbox</button></details>
+      <details><summary class="small">Other way: connect directly</summary><a class="btn" id="signin" aria-disabled="true">Connect Dropbox</a></details>
     </div>` : `
-    <button class="btn primary big" id="signin">Connect Dropbox</button>
+    <a class="btn primary big" id="signin" aria-disabled="true">Connect Dropbox</a>
     <details class="code-flow">
       <summary>Sign-in not sticking? Sign in with a code instead</summary>
       <p class="muted">Tap “Get a code”, approve in Dropbox, copy the code it shows, then paste it here.</p>
-      <button class="btn" id="getcode">Get a code</button>
+      <a class="btn" id="getcode" target="_blank" rel="noopener" aria-disabled="true">Get a code</a>
       <input id="code" placeholder="Paste the code" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn primary" id="usecode">Sign in</button>
     </details>`}
@@ -250,14 +250,20 @@ function welcomeView() {
     }
     return new Dropbox(settings.appKey, redirectUri());
   };
-  document.getElementById("signin").onclick = async () => {
-    const d = ensureKey(); if (!d) return;
-    location.href = await d.authorizeUrl();
+  // Fill in the sign-in links as soon as the key is known, so a tap opens them straight away.
+  const links = [document.getElementById("signin"), document.getElementById("getcode")];
+  const prepare = async () => {
+    if (!settings.appKey) return;
+    const { redirectUrl, codeUrl } = await new Dropbox(settings.appKey, redirectUri()).prepareSignIn();
+    links[0].href = redirectUrl;
+    links[1].href = codeUrl;
+    links.forEach((a) => a.removeAttribute("aria-disabled"));
   };
-  document.getElementById("getcode").onclick = async () => {
-    const d = ensureKey(); if (!d) return;
-    window.open(await d.authorizeUrl({ withRedirect: false }), "_blank");
-  };
+  links.forEach((a) => a.addEventListener("click", (ev) => {
+    if (!a.getAttribute("href")) { ev.preventDefault(); ensureKey() && prepare(); toast("Getting the sign-in ready. Tap again.", {}); }
+  }));
+  if (keyInput) keyInput.addEventListener("change", () => { if (ensureKey()) prepare(); });
+  prepare().catch(showError);
   document.getElementById("usecode").onclick = async () => {
     const d = ensureKey(); if (!d) return;
     const code = document.getElementById("code").value.trim();

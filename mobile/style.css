@@ -163,3 +163,5 @@ details.summary p { white-space: pre-wrap; margin: .5rem 0 0; }
 .sred-fields summary { color: var(--accent); cursor: pointer; margin-bottom: .6rem; }
 .cap-log[hidden] { display: none; }
 .line > .date { flex: none; }
+.btn[aria-disabled="true"] { opacity: .6; }
+a.btn { text-decoration: none; }

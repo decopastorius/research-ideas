@@ -53,16 +53,26 @@ export class Dropbox {
 
   // ---- sign-in
 
-  async authorizeUrl({ withRedirect = true } = {}) {
-    const { verifier, challenge } = await pkcePair();
-    const state = b64url(crypto.getRandomValues(new Uint8Array(12)));
-    save(LS_PKCE, { verifier, state, redirect: withRedirect ? this.redirectUri : null });
-    const p = new URLSearchParams({
-      client_id: this.appKey, response_type: "code", code_challenge: challenge,
+  // Prepare both sign-in links up front. iPhone only opens a new window as the direct result of a
+  // tap, so the links must be ready before the tap (no waiting inside the click handler).
+  // One pending sign-in is reused for 15 minutes, so the app reloading while you're in Dropbox
+  // doesn't invalidate the code you bring back.
+  async prepareSignIn() {
+    let pkce = load(LS_PKCE);
+    if (!pkce || !pkce.challenge || pkce.app_key !== this.appKey || Date.now() - (pkce.created || 0) > 15 * 60_000) {
+      const { verifier, challenge } = await pkcePair();
+      pkce = { verifier, challenge, state: b64url(crypto.getRandomValues(new Uint8Array(12))),
+               redirect: this.redirectUri, app_key: this.appKey, created: Date.now() };
+      save(LS_PKCE, pkce);
+    }
+    const base = {
+      client_id: this.appKey, response_type: "code", code_challenge: pkce.challenge,
       code_challenge_method: "S256", token_access_type: "offline",
-    });
-    if (withRedirect) { p.set("redirect_uri", this.redirectUri); p.set("state", state); }
-    return `${AUTH_URL}?${p}`;
+    };
+    return {
+      redirectUrl: `${AUTH_URL}?${new URLSearchParams({ ...base, redirect_uri: pkce.redirect, state: pkce.state })}`,
+      codeUrl: `${AUTH_URL}?${new URLSearchParams(base)}`,
+    };
   }
 
   // Finish sign-in with the code Dropbox sent back (redirect) or showed on screen (pasted).
