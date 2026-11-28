@@ -479,6 +479,23 @@ export class Repo {
     if (ent) await this._delete(ent.path);
   }
 
+  // Work sessions recorded by the desktop app (activity/sessions.json) and the ones you dismissed.
+  async sessions(proj) {
+    const lower = `${proj.dirLower}/activity/sessions.json`;
+    if (!this.entries.has(lower)) return [];
+    try { return JSON.parse((await this.read(lower)) || "{}").sessions || []; } catch { return []; }
+  }
+
+  dismissedSessions(proj) {
+    const prefix = `${proj.dirLower}/activity/dismissed/`;
+    // Use the real file name (the index keys are lower-cased; session ids contain a capital "T").
+    return new Set([...this.entries].filter(([l]) => l.startsWith(prefix)).map(([, e]) => basename(e.path).replace(/\.txt$/i, "")));
+  }
+
+  async dismissSession(proj, id) {
+    await this._write(`${proj.dir}/activity/dismissed/${id}.txt`, `Dismissed ${nowIso().slice(0, 16).replace("T", " ")}\n`, "add");
+  }
+
   // Rewrite "_Time tracking.ics" in the first project folder if your time entries changed.
   async writeTimeFeed() {
     if (!this.roots.length) return false;

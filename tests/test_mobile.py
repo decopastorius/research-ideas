@@ -55,6 +55,19 @@ def test_mobile_end_to_end(tmp_path):
     write(str(root / "Inbox" / "Text file.txt"), "paper: 10.1001/jamaneurol.2022.0123\nRecommended by Maria\n")
     write(str(root / "Inbox" / "_How to add notes from your phone.txt"), "help")
     write(str(root / key / "Correspondence" / "Statins.mbox"), "From x\n")
+    # File activity recorded by the desktop app: one session during work logged on the phone today (09:00-11:30),
+    # and two earlier sessions with no time entry.
+    from datetime import date as _d, timedelta as _t
+    from research_tracker import activity
+    today, yday, before = _d.today(), _d.today() - _t(days=1), _d.today() - _t(days=2)
+    activity.append_events(store.project(key), [
+        {"t": f"{today}T09:20:00", "kind": "file", "path": "code/a.R"},
+        {"t": f"{today}T10:05:00", "kind": "commit", "repo": "code", "hash": "abc123", "msg": "Sensitivity runs"},
+        {"t": f"{yday}T14:02:00", "kind": "file", "path": "manuscript/draft.docx"},
+        {"t": f"{yday}T15:00:00", "kind": "file", "path": "manuscript/draft.docx"},
+        {"t": f"{before}T08:10:00", "kind": "file", "path": "notes.txt"},
+    ])
+    activity.write_sessions(store.project(key))
     # Existing projects in the user's own structure, from before the app.
     write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "data.csv"), "a,b\n")
     for i in range(30):  # a deep folder of the user's own data: must not be listed
@@ -105,6 +118,9 @@ def test_mobile_end_to_end(tmp_path):
     from research_tracker import timecal
     phone_feed = (root / "_Time tracking.ics").read_bytes().decode("utf-8")
     assert phone_feed == timecal.calendar(timecal.entries(store))
+    logged = [w for w in work.values() if w["source"] == "activity"]
+    assert len(logged) == 1 and logged[0]["activity"] == "Conclusions" and logged[0]["start"] == "14:00" and logged[0]["end"] == "15:00"
+    assert len(os.listdir(root / key / "activity" / "dismissed")) == 1
     written = sred.generate(store, proj)
     assert any("271 Time sheet" in w for w in written)
 

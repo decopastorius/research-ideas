@@ -182,3 +182,4 @@ a.tl.editable:active { background: var(--bg); }
 .activity-grid .chip.non-sred { border-style: dashed; }
 .sheet-actions { justify-content: flex-end; }
 .timer-info { flex: 1; text-align: left; background: none; border: 0; padding: 0; font: inherit; color: var(--text); cursor: pointer; }
+.session-actions { margin-top: 6px; }

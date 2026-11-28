@@ -4,6 +4,7 @@ import { AuthError, Dropbox, OfflineError } from "./dropbox.js";
 import { ConflictError, ReadOnlyError, Repo, entityFor } from "./repo.js";
 import { parseNote, prefill, todayIso } from "./format.js";
 import { FEED } from "./timecal.js";
+import * as fileActivity from "./activity.js";
 
 const E = SCHEMA.entities;
 const LS_SETTINGS = "rt.settings";
@@ -467,6 +468,14 @@ async function homeView() {
   const last = lsGet(LS_LAST_PROJECT, "");
   const { deadlines, actions, today } = await dashboardData(projects);
   const recent = await repo.recentTime(todayIso());
+  const pendingWork = [];
+  for (const p of projects) {
+    const sessions = await repo.sessions(p);
+    if (!sessions.length) continue;
+    const entries = await repo.items(p, "timeline");
+    for (const s of fileActivity.unlogged(sessions, entries, repo.dismissedSessions(p))) pendingWork.push({ project: p, session: s });
+  }
+  pendingWork.sort((a, b) => (a.session.start < b.session.start ? 1 : -1));
   if (seq !== routeSeq) return;
   const missing = repo.missingRoots.length
     ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}.
@@ -490,6 +499,18 @@ async function homeView() {
       <span class="date">${t.start ? h(t.start) + (t.end ? `–${h(t.end)}` : "") : "—"}</span>
       <span>${h(t.text)}<br><span class="muted small">${h(short(p.title, 30))} · ${t.hours ? `${t.hours} h · ` : ""}${
         t.activity ? h(activityLabel(t.activity)) : '<span class="overdue">choose activity</span>'}</span></span></a>`).join("")}
+  </section>` : ""}
+
+  ${pendingWork.length ? `<section class="card" id="unlogged"><h2>Work without a time entry</h2>
+    <p class="muted small">Files you saved or code you committed while no time entry was running.</p>
+    ${pendingWork.map(({ project: p, session: s }, i) => {
+      const [st, en] = fileActivity.suggestedTimes(s);
+      return `<div class="line session-row"><span class="date">${h(s.date.slice(5))}<br>${h(st)}</span>
+        <span><strong>${h(short(p.title, 30))}</strong> ${h(st)}–${h(en)}<br>
+          <span class="muted small">${h(short(fileActivity.describe(s), 90))}</span>
+          <span class="row-inline session-actions"><button class="btn small primary" data-log="${i}">Log</button>
+          <button class="btn small" data-dismiss="${i}">Dismiss</button></span></span></div>`;
+    }).join("")}
   </section>` : ""}
 
   <section class="card capture">
@@ -543,6 +564,24 @@ async function homeView() {
     projSel.disabled = chosen.id === "project";
     document.getElementById("cap-log").hidden = chosen.id !== "log";
   };
+  view.querySelectorAll("[data-log]").forEach((b) => (b.onclick = async () => {
+    const { project: p, session: s } = pendingWork[Number(b.dataset.log)];
+    const [st, en] = fileActivity.suggestedTimes(s);
+    const r = await timerSheet({ note: fileActivity.describe(s), title: `Log ${s.date} ${st}–${en}`, confirm: "Log it" });
+    if (!r) return;
+    try {
+      const minutes = minutesBetween(st, en) || 15;
+      await repo.log(p, r.note || fileActivity.describe(s), "work", { auto: false, when: s.date, start: st, end: en,
+        hours: Math.round(minutes / 60 * 100) / 100, activity: r.activity, source: "activity" });
+      toast("Logged. You can adjust the times in Time today.");
+      refreshTimeFeed();
+      homeView();
+    } catch (e) { showError(e); }
+  }));
+  view.querySelectorAll("[data-dismiss]").forEach((b) => (b.onclick = async () => {
+    const { project: p, session: s } = pendingWork[Number(b.dataset.dismiss)];
+    try { await repo.dismissSession(p, s.id); homeView(); } catch (e) { showError(e); }
+  }));
   document.getElementById("track-start").onclick = async () => {
     const proj = await repo.project(document.getElementById("track-project").value);
     if (!proj) return toast("Create a project first.", { error: true });
@@ -802,6 +841,7 @@ async function timeEntryView(key, id) {
   const seq = ++routeSeq;
   const proj = await repo.project(key);
   const entry = proj && (await repo.items(proj, "timeline")).find((t) => t.id === id);
+  const sessions = proj ? await repo.sessions(proj) : [];
   if (seq !== routeSeq) return;
   if (!entry || entry.auto) { toast("That entry can't be edited."); return go(`#/p/${enc(key)}`); }
   view.innerHTML = `
@@ -820,6 +860,14 @@ async function timeEntryView(key, id) {
     </div>
     <button class="btn primary big">Save correction</button>
   </form>
+  ${(() => {
+    const ev = fileActivity.evidenceFor(entry, sessions);
+    return ev.files.length || ev.commits.length ? `<section class="card"><h2>Linked file activity</h2>
+      <p class="muted small">Saved or committed during this entry (within 15 minutes either side).</p>
+      ${ev.files.map((f) => `<div class="tl"><span class="date">${h(f.t.slice(11, 16))}</span><span>${h(f.path)}</span></div>`).join("")}
+      ${ev.commits.map((c) => `<div class="tl"><span class="date">${h(c.t.slice(11, 16))}</span><span>commit ${h(c.hash)}: ${h(c.msg)}</span></div>`).join("")}
+    </section>` : "";
+  })()}
   ${entry.history ? `<section class="card"><h2>Change history</h2><p class="small history">${h(entry.history)}</p></section>` : ""}`;
   document.getElementById("teform").onsubmit = async (ev) => {
     ev.preventDefault();

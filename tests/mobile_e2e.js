@@ -312,6 +312,26 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator("a.tl.editable", { hasText: "corrected" }).first().waitFor();
   check(true, "a time entry can be corrected on the phone");
 
+  // File activity: linked evidence on a time entry, and prompts for work with no time entry
+  await page.goto(APP + "#/p/statin-use-and-dementia-risk");
+  await page.locator("a.tl.editable", { hasText: "Ran sensitivity analysis" }).click();
+  await page.locator("h2", { hasText: "Linked file activity" }).waitFor();
+  check(await page.locator(".tl", { hasText: "commit abc123: Sensitivity runs" }).count() === 1
+    && await page.locator(".tl", { hasText: "code/a.R" }).count() === 1, "a time entry shows the files and commits made during it");
+  await page.goto(APP + "#/");
+  await page.locator("#unlogged .session-row").first().waitFor();
+  check(await page.locator("#unlogged .session-row").count() === 2, "work without a time entry is listed (twice)");
+  await shot("m-unlogged");
+  const yRow = page.locator("#unlogged .session-row", { hasText: "draft.docx" });
+  await yRow.locator("[data-log]").click();
+  await page.locator(".sheet").waitFor();
+  await page.locator(".activity-grid .chip", { hasText: "Conclusions" }).click();
+  await page.click("#sheet-ok");
+  await page.locator("#unlogged .session-row", { hasText: "draft.docx" }).waitFor({ state: "detached" });
+  await page.locator("#unlogged .session-row [data-dismiss]").first().click();
+  await page.locator("#unlogged").waitFor({ state: "detached" });
+  check(true, "unlogged work can be logged with an activity, or dismissed");
+
   // Settings shows where the Outlook time calendar is, and can create it on demand
   await page.goto(APP + "#/settings");
   await page.locator("#outlook", { hasText: "_Time tracking.ics" }).waitFor();

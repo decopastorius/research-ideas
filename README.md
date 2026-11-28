@@ -294,6 +294,34 @@ subscribing to outside calendars; if yours does, use batches.
 with only the entries not sent before. Open it with Outlook (right-click › Open With ›
 Microsoft Outlook).
 
+## Time tracking and file activity
+
+**Timer first.** On the phone's home screen, pick the project and tap **▶ Start**. The clock
+starts at once and a panel asks what you're working on and which activity it is: one of the
+SR&ED activities, **Not SR&ED**, or **Decide later**. Tap the timer bar to change either while
+it runs. **Stop** asks for the activity if you haven't chosen one. The confirmation has an
+**Edit** link, and **Time today** on the home screen lists today's entries; tap one to correct
+it. Corrections are recorded in the entry's history.
+
+**File activity (Mac app).** While the desktop app runs, it records about once a minute
+every file you save inside each project's folders, and every commit in git repositories
+inside them. It records names, times and commit messages only. Then:
+- each time entry shows the files and commits made during it (15 minutes' slack either side),
+  and the SR&ED time sheet and project records list them as evidence;
+- saves less than an hour apart form a work session; a session with no time entry appears under
+  **Work without a time entry** in both apps, about 30 minutes after you stop. **Log** it
+  (suggested times, a description from the file names and commit messages, and the activity)
+  or **Dismiss** it.
+
+The log is kept in each project's `activity` folder. The app's own folders, hidden files and tool
+folders (`.git`, `node_modules`, `renv`, …) are ignored.
+
+**Start at login (Mac).** Double-click **Start at login (Mac).command** once, and Research
+Tracker runs in the background whenever you're logged in, recording file activity. Open it
+any time at <http://127.0.0.1:5151> or with **Start Research Tracker.command**. If macOS asks
+whether Python may access files in Dropbox, choose **Allow**. To undo it, double-click
+**Stop starting at login (Mac).command**.
+
 ## Working with EndNote
 
 - **EndNote → Research Tracker:** in EndNote, select the references and choose

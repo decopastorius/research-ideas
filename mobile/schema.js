@@ -790,7 +790,8 @@ export const SCHEMA = {
     "choices": [
      "manual",
      "timer",
-     "calendar"
+     "calendar",
+     "activity"
     ],
     "required": false,
     "ref": "",

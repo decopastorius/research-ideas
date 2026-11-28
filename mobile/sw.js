@@ -1,7 +1,7 @@
 // Keeps the app's own files available offline. Your Dropbox data is cached by the app
 // itself (IndexedDB); requests to Dropbox are never intercepted here.
-const CACHE = "research-tracker-v3";
-const SHELL = ["./", "index.html", "style.css", "app.js", "repo.js", "dropbox.js", "format.js", "schema.js", "timecal.js",
+const CACHE = "research-tracker-v4";
+const SHELL = ["./", "index.html", "style.css", "app.js", "repo.js", "dropbox.js", "format.js", "schema.js", "timecal.js", "activity.js",
   "config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
