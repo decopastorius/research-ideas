@@ -163,7 +163,8 @@ async function start() {
     if (params.get("error")) toast(params.get("error_description") || "Dropbox sign-in was cancelled.", { error: true });
     else {
       try { await new Dropbox(appKey, redirectUri()).finishSignIn(params.get("code"), params.get("state") || ""); }
-      catch (e) { toast(`${e.message} If you're using the home-screen app, try “sign in with a code”.`, { error: true, ms: 9000 }); }
+      catch (e) { lsSet("rt.signinError", { message: `${e.message} If you're using the home-screen app, try “sign in with a code”.`,
+        code: e.code || "", kind: "redirect", when: new Date().toLocaleString(), standalone: standalone() }); }
     }
   }
   await connect();
@@ -183,6 +184,7 @@ async function connect() {
   dbx = settings.appKey ? new Dropbox(settings.appKey, redirectUri()) : null;
   repo = null;
   if (!dbx || !dbx.signedIn) { renderStatus(); return; }
+  try { localStorage.removeItem("rt.signinError"); } catch { /* blocked */ }
   repo = new Repo(dbx, settings, renderStatus);
   await repo.init();
   if (!settings.name) {
@@ -270,9 +272,35 @@ function welcomeView() {
     const d = ensureKey(); if (!d) return;
     const code = document.getElementById("code").value.trim();
     if (!code) return;
+    const btn = document.getElementById("usecode");
+    btn.disabled = true;
     try { await d.finishSignIn(code); await connect(); go("#/"); }
-    catch (e) { toast(e.message, { error: true }); }
+    catch (e) { showSignInError(e, code); }
+    finally { btn.disabled = false; }
   };
+  const last = lsGet("rt.signinError", null);
+  if (last) showSignInError(last);
+}
+
+// Keep sign-in problems on screen (with details) instead of a message that disappears.
+function showSignInError(e, code = "") {
+  const info = e.when ? e : {
+    message: e.message || String(e), code: e.code || "", kind: e.constructor ? e.constructor.name : "",
+    when: new Date().toLocaleString(), standalone: standalone(),
+    pasted: code ? `${code.length} characters, starts “${code.slice(0, 3)}”` : "",
+  };
+  lsSet("rt.signinError", info);
+  let box = document.getElementById("signin-error");
+  if (!box) {
+    box = document.createElement("section");
+    box.id = "signin-error";
+    box.className = "card warn";
+    view.appendChild(box);
+  }
+  box.innerHTML = `<strong>Sign-in didn't work</strong><p>${h(info.message)}</p>
+    <p class="muted small">Details: ${h([info.kind, info.code, info.pasted, info.standalone ? "home-screen app" : "browser tab", info.when]
+      .filter(Boolean).join(" · "))}</p>`;
+  box.scrollIntoView({ block: "nearest" });
 }
 
 // ------------------------------------------------------------------ router

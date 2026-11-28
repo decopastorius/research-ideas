@@ -330,6 +330,10 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.evaluate(() => localStorage.removeItem("rt.pkce")); // phone lost local storage while away
   await page.reload(); // iPhone may reload the app while you're in Dropbox
   await page.locator("#code").waitFor();
+  await page.fill("#code", "WRONGCODE");
+  await page.click("#usecode");
+  await page.locator("#signin-error", { hasText: "Sign-in didn't work" }).waitFor();
+  check(await page.locator("#signin-error", { hasText: "home-screen app" }).count() === 1, "sign-in errors stay on screen with details");
   await page.fill("#code", "TESTCODE");
   await page.click("#usecode");
   await page.locator(".capture").waitFor();
