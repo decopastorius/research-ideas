@@ -30,6 +30,9 @@ let settings = loadSettings();
 let dbx = null;
 let repo = null;
 const state = { pendingNote: null };
+// Every screen render takes a number; a render overtaken by a newer one (e.g. after a background
+// sync) stops before touching the page, so two renders never interleave.
+let routeSeq = 0;
 
 function toast(msg, { link = null, linkText = "", error = false, ms = 4000 } = {}) {
   const el = document.getElementById("toast");
@@ -130,6 +133,7 @@ function rerenderIfIdle() {
 }
 
 function welcomeView() {
+  routeSeq++;
   setActiveTab("");
   const needsKey = !settings.appKey;
   view.innerHTML = `
@@ -246,11 +250,13 @@ async function dashboardData(projects) {
 
 async function homeView() {
   setActiveTab("home");
+  const seq = ++routeSeq;
   const projects = (await repo.projects()).sort((a, b) => (a.updated < b.updated ? 1 : -1));
   const noteCount = repo.noteFiles().length;
   const writable = projects;
   const last = lsGet(LS_LAST_PROJECT, "");
   const { deadlines, actions, today } = await dashboardData(projects);
+  if (seq !== routeSeq) return;
   const missing = repo.missingRoots.length
     ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}. Check <a href="#/settings">Settings</a>.</div>` : "";
 
@@ -379,7 +385,9 @@ async function logAdded(proj, ekey, values) {
 
 async function projectView(key) {
   setActiveTab("home");
+  const seq = ++routeSeq;
   const proj = await repo.project(key);
+  if (seq !== routeSeq) return;
   if (!proj) { toast("Project not found."); return go("#/"); }
   const today = todayIso();
   const sections = {};
@@ -387,6 +395,7 @@ async function projectView(key) {
   const refs = await refLookup(proj);
   const timeline = await repo.items(proj, "timeline", 15);
   const conflicts = repo.conflicts(proj);
+  if (seq !== routeSeq) return;
   const open = new Set(lsGet("rt.open", ["actions", "hypotheses"]));
 
   view.innerHTML = `
@@ -480,9 +489,11 @@ function timelineRow(t) {
 }
 
 async function timelineView(key) {
+  const seq = ++routeSeq;
   const proj = await repo.project(key);
   if (!proj) return go("#/");
   const rows = await repo.items(proj, "timeline");
+  if (seq !== routeSeq) return;
   view.innerHTML = `<a class="back" href="#/p/${enc(key)}">‹ ${h(proj.title)}</a><h1>Timeline</h1>
     <section class="card">${rows.map(timelineRow).join("") || `<p class="muted">Nothing yet.</p>`}</section>`;
 }
@@ -499,6 +510,7 @@ async function refLookup(proj) {
 // ------------------------------------------------------------------ item form
 
 async function itemView(key, ekey, id) {
+  const seq = ++routeSeq;
   const proj = await repo.project(key);
   const ent = E[ekey];
   if (!proj || !ent) return go("#/");
@@ -508,6 +520,7 @@ async function itemView(key, ekey, id) {
   const fromNote = isNew && state.pendingNote && state.pendingNote.dest === ekey ? state.pendingNote : null;
   const values = item || (fromNote ? fromNote.values : (ekey === "discussions" ? { date: todayIso() } : {}));
   const refs = await refLookup(proj);
+  if (seq !== routeSeq) return;
 
   view.innerHTML = `
   <a class="back" href="#/p/${enc(key)}#${ekey}">‹ ${h(short(proj.title, 40))}</a>
@@ -591,6 +604,7 @@ function fieldHtml(f, v, refs) {
 // ------------------------------------------------------------------ new project
 
 function newProjectView() {
+  routeSeq++;
   setActiveTab("home");
   const pre = state.pendingNote && state.pendingNote.dest === "project" ? state.pendingNote : null;
   const v = pre ? pre.values : {};
@@ -629,7 +643,9 @@ const FILE_AS = [
 
 async function inboxView() {
   setActiveTab("inbox");
+  const seq = ++routeSeq;
   const [notes, projects] = await Promise.all([repo.notes(), repo.projects()]);
+  if (seq !== routeSeq) return;
   projects.sort((a, b) => a.title.localeCompare(b.title));
   view.innerHTML = `<h1>Inbox</h1>
   <p class="muted">Notes saved as text files in an <code>Inbox</code> folder in Dropbox, e.g. from another notes app or the Dropbox app. File each into a project.</p>
@@ -675,6 +691,7 @@ async function inboxView() {
 
 async function searchView(q) {
   setActiveTab("search");
+  const seq = ++routeSeq;
   view.innerHTML = `<h1>Search</h1>
     <form id="sform"><input type="search" name="q" value="${h(q)}" placeholder="Ideas, papers, people, notes…" autofocus></form>
     <div id="results">${q ? `<p class="muted">Searching…</p>` : ""}</div>`;
@@ -694,6 +711,7 @@ async function searchView(q) {
       }
     }
   }
+  if (seq !== routeSeq) return;
   document.getElementById("results").innerHTML = results.length
     ? `<section class="card">${results.map(([kind, title, link, ptitle]) => `<a class="line" href="${link}"><span><span class="badge">${h(kind)}</span> ${h(short(title, 90))}${ptitle ? `<br><span class="muted small">${h(ptitle)}</span>` : ""}</span></a>`).join("")}</section>`
     : `<p class="muted">No matches.</p>`;
@@ -702,6 +720,7 @@ async function searchView(q) {
 // ------------------------------------------------------------------ settings
 
 function settingsView() {
+  routeSeq++;
   setActiveTab("settings");
   const setupUrl = `${redirectUri()}#/setup?key=${enc(settings.appKey)}&roots=${enc(settings.roots.join("|"))}`;
   view.innerHTML = `<h1>Settings</h1>
