@@ -290,6 +290,8 @@ def plan_doc(store, proj):
 
 
 def timesheet_doc(store, proj, year):
+    from .activity import load_sessions
+    sessions = load_sessions(proj)
     entries = work_entries(store.items(proj, "timeline"), year)
     d = Doc(f"Time sheet {year}", "271", proj["title"])
     people = sorted({e["by"] for e in entries if e["by"]})
@@ -315,7 +317,8 @@ def timesheet_doc(store, proj, year):
     d.h("Time entries")
     d.table(["Date", "Start", "End", "Hours", "Activity", "Description", "Source"],
             [[e["date"], e["start"], e["end"], fmt_hours(e["hours"] or 0), e["activity"] or "(not classified)",
-              e["text"] + (" *" if e.get("history") else ""), e["source"] or "manual"] for e in entries], [12, 7, 7, 7, 17, 38, 12])
+              e["text"] + evidence_count(e, sessions) + (" *" if e.get("history") else ""), e["source"] or "manual"]
+             for e in entries], [12, 7, 7, 7, 17, 38, 12])
     if not entries:
         d.p("No time entries recorded for this year.", muted=True)
     amended = [e for e in entries if e.get("history")]
@@ -373,15 +376,35 @@ def results_doc(store, proj, a):
     return d
 
 
+def evidence_note(entry, sessions):
+    from .activity import evidence_for
+    ev = evidence_for(entry, sessions)
+    parts = [f"{f['t'][11:16]} {f['path']}" for f in ev["files"]]
+    parts += [f"{c['t'][11:16]} commit {c['hash']}: {c['msg']}" for c in ev["commits"]]
+    return ("\nEvidence: " + "; ".join(parts)) if parts else ""
+
+
+def evidence_count(entry, sessions):
+    from .activity import evidence_for
+    ev = evidence_for(entry, sessions)
+    n, c = len(ev["files"]), len(ev["commits"])
+    bits = ([f"{n} file{'s' if n != 1 else ''}"] if n else []) + ([f"{c} commit{'s' if c != 1 else ''}"] if c else [])
+    return f" [{', '.join(bits)}]" if bits else ""
+
+
 def notebook_doc(store, proj, year):
+    from .activity import load_sessions
+    sessions = load_sessions(proj)
     rows = [t for t in store.items(proj, "timeline") if t["date"].startswith(str(year))]
     rows.sort(key=lambda t: (t["date"], t["created"]))
     d = Doc(f"Project records {year}", "273", proj["title"])
     d.p("The project's dated notebook. Each entry is a separate file created at the time shown in 'Recorded'; "
-        "corrections are added as new entries rather than edits, and Dropbox keeps version history for every file.", muted=True)
+        "corrections are recorded in the entry's history, and Dropbox keeps version history for every file. "
+        "'Evidence' lists files saved and commits made during a time entry, recorded independently as they happened.", muted=True)
     d.table(["Date", "Recorded", "By", "Type", "Entry"],
             [[t["date"], t["created"].replace("T", " ")[:16], t["by"], (t["activity"] or t["kind"]) if not t["auto"] else t["kind"],
               t["text"] + (f" ({fmt_hours(t['hours'])} h)" if t["hours"] else "")
+              + (evidence_note(t, sessions) if not t["auto"] else "")
               + (f"\nCorrected: {t['history']}" if t.get("history") else "")] for t in rows], [12, 16, 12, 16, 44])
     if not rows:
         d.p("No records for this year.", muted=True)

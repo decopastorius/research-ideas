@@ -6,6 +6,7 @@ from flask import (
     Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for,
 )
 
+from . import activity as file_activity
 from . import inbox, mailimport, ris, timecal
 from . import settings as settings_mod
 from . import sred
@@ -253,6 +254,9 @@ def dashboard():
         deadlines=deadlines, actions=actions[:25], recent=recent[:10], today=today(),
         tag=tag, all_tags=all_tags, notes=notes, candidates=len(store.candidate_folders()),
         new_time=len(timecal.new_batch(store)[1]), feed_path=os.path.join(store.roots[0], timecal.FEED),
+        unlogged=[{"project": p, "session": s, "times": file_activity.suggested_times(s), "text": file_activity.describe(s)}
+                  for p in projects if p["writable"] for s in file_activity.unlogged(store, p)],
+        activities=ALL_ACTIVITIES,
     )
 
 
@@ -482,7 +486,35 @@ def edit_log(key, iid):
                 "start": start, "end": end, "hours": hours, "text": text})
             flash("Time entry corrected; the change is recorded in its history." if changed else "Nothing changed.")
             return redirect(url_for("views.timeline", key=key))
-    return render_template("time_entry_form.html", project=proj, entry=entry, activities=ALL_ACTIVITIES)
+    return render_template("time_entry_form.html", project=proj, entry=entry, activities=ALL_ACTIVITIES,
+                           evidence=file_activity.evidence_for(entry, file_activity.load_sessions(proj)))
+
+
+@bp.route("/p/<key>/activity/<sid>/log", methods=("POST",))
+def log_session(key, sid):
+    proj = get_project(key, write=True)
+    session = next((s for s in file_activity.load_sessions(proj) if s["id"] == sid), None)
+    if session is None:
+        abort(404)
+    start, end = request.form.get("start", "").strip(), request.form.get("end", "").strip()
+    span = minutes_between(start, end)
+    if span is None:
+        flash("Start and end must both be times like 09:30, with the end after the start.")
+        return redirect(url_for("views.dashboard"))
+    act = request.form.get("activity", "")
+    g.store.log(proj, request.form.get("text", "").strip() or file_activity.describe(session), "work", auto=False,
+                when=session["date"], hours=round(span / 60, 2), activity=act if act in ALL_ACTIVITIES else "",
+                start=start, end=end, source="activity")
+    timecal.write_feed(g.store)
+    flash(f"Logged {session['date']} {start}–{end} in {proj['title']}.")
+    return redirect(url_for("views.dashboard"))
+
+
+@bp.route("/p/<key>/activity/<sid>/dismiss", methods=("POST",))
+def dismiss_session(key, sid):
+    proj = get_project(key, write=True)
+    file_activity.dismiss(proj, sid)
+    return redirect(url_for("views.dashboard"))
 
 
 @bp.route("/p/<key>/timeline/<iid>/delete", methods=("POST",))

@@ -20,6 +20,14 @@
     </div>
     <button class="btn primary">Save correction</button>
   </form>
+  {% if evidence.files or evidence.commits %}
+  <h2>Linked file activity</h2>
+  <p class="muted small">Saved or committed during this entry (within 15 minutes either side).</p>
+  <ul class="small">
+    {% for f in evidence.files %}<li>{{ f.t[11:16] }} · {{ f.path }}</li>{% endfor %}
+    {% for c in evidence.commits %}<li>{{ c.t[11:16] }} · commit {{ c.hash }} in {{ c.repo }}: {{ c.msg }}</li>{% endfor %}
+  </ul>
+  {% endif %}
   {% if entry['history'] %}
   <h2>Change history</h2>
   <pre class="history">{{ entry['history'] }}</pre>

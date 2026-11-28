@@ -751,3 +751,40 @@ def test_sessions_link_to_time_entries_and_prompt_when_unlogged(tmp_path):
     assert all(x["start"] >= "2026-11-20T14" for x in pending) and pending
     activity.dismiss(proj, pending[0]["id"])
     assert len(activity.unlogged(s, proj, now=later)) == len(pending) - 1
+
+
+def test_unlogged_work_prompt_and_evidence_on_desktop(env):
+    c, root = env
+    key = c.new_project("Statins", sred="1")
+    from research_tracker.store import Store
+    s = Store([str(root)], "A")
+    proj = s.project(key)
+    activity.append_events(proj, [
+        {"t": "2026-11-20T09:05:00", "kind": "file", "path": "code/a.R"},
+        {"t": "2026-11-20T09:40:00", "kind": "commit", "repo": "code", "hash": "abc123", "msg": "Fit model"},
+        {"t": "2026-11-20T14:02:00", "kind": "file", "path": "draft.docx"},
+    ])
+    activity.write_sessions(proj, today=_dt(2026, 11, 21).date())
+    import research_tracker.activity as act_mod
+    real = act_mod.unlogged
+    act_mod.unlogged = lambda store, p, now=None: real(store, p, now=_dt(2026, 11, 21))
+    try:
+        page = c.text("/")
+        assert "Work without a time entry" in page and "Worked on a.R; commits: Fit model" in page
+        sid = re.search(r'/activity/([0-9T]+)/log', page).group(1)
+        c.post(f"/p/{key}/activity/{sid}/log", {"text": "Model fitting", "activity": "Data Analysis", "start": "09:00", "end": "09:45"})
+        page = c.text("/")
+        assert "Worked on a.R" not in page and "Worked on draft.docx" in page  # logged session gone, other remains
+        sid2 = re.search(r'/activity/([0-9T]+)/log', page).group(1)
+        c.post(f"/p/{key}/activity/{sid2}/dismiss")
+        assert "Work without a time entry" not in c.text("/")
+    finally:
+        act_mod.unlogged = real
+    entry = next(t for t in s.items(proj, "timeline") if t["text"] == "Model fitting")
+    assert entry["source"] == "activity" and entry["hours"] == 0.75
+    assert "commit abc123 in code: Fit model" in c.text(f"/p/{key}/timeline/{entry['id']}/edit")
+    c.post(f"/p/{key}/sred/generate", {"year": "2026"})
+    from docx import Document
+    doc = Document(str(root / key / "SR&ED" / "2026" / "273 Project records 2026.docx"))
+    text = "\n".join(cl.text for t in doc.tables for r in t.rows for cl in r.cells)
+    assert "Evidence: 09:05 code/a.R; 09:40 commit abc123: Fit model" in text

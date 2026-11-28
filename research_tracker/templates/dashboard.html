@@ -50,6 +50,29 @@
 </section>
 {% endif %}
 
+{% if unlogged %}
+<section class="card unlogged">
+  <h2>Work without a time entry</h2>
+  <p class="muted small">Files you saved or code you committed when no time entry was running. Log it (adjust the times if
+    needed) or dismiss it.</p>
+  {% for u in unlogged %}{% set s = u.session %}
+  <form method="post" action="{{ url_for('views.log_session', key=u.project['key'], sid=s['id']) }}" class="session">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><strong>{{ u.project['title'] }}</strong> · {{ s['date'] }}
+      <span class="muted small">({{ s['files']|length }} file{{ 's' if s['files']|length != 1 }}{% if s['commits'] %}, {{ s['commits']|length }} commit{{ 's' if s['commits']|length != 1 }}{% endif %})</span></div>
+    <div class="logform">
+      <input name="text" value="{{ u.text }}" aria-label="Description">
+      <select name="activity" aria-label="SR&amp;ED activity"><option value="">Activity…</option>{% for a in activities %}<option>{{ a }}</option>{% endfor %}</select>
+      <input type="time" name="start" value="{{ u.times[0] }}" aria-label="Start">
+      <input type="time" name="end" value="{{ u.times[1] }}" aria-label="End">
+      <button class="btn primary small">Log</button>
+      <button class="btn small" formaction="{{ url_for('views.dismiss_session', key=u.project['key'], sid=s['id']) }}">Dismiss</button>
+    </div>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+
 <section class="card outlook">
   <h2>Your time in Outlook</h2>
   <p class="muted small">Every time entry is kept as a calendar in <code>{{ feed_path }}</code>, updated as you log time.
