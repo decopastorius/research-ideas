@@ -396,6 +396,39 @@ def sred_files(key):
     return render_template("sred_files.html", project=proj, files=files, tags=sred.load_tags(proj), lines=SRED_LINES)
 
 
+@bp.route("/p/<key>/timeline/<iid>/edit", methods=("GET", "POST"))
+def edit_log(key, iid):
+    proj = get_project(key, write=True)
+    entry = g.store.item(proj, "timeline", iid)
+    if entry is None or entry["auto"]:
+        abort(404)
+    if request.method == "POST":
+        f = request.form
+        when = f.get("date", "").strip()
+        activity = f.get("activity", "")
+        start, end = f.get("start", "").strip(), f.get("end", "").strip()
+        span = minutes_between(start, end)
+        try:
+            hours = float(f.get("hours", "").strip()) if f.get("hours", "").strip() else None
+        except ValueError:
+            hours = None
+        if span is not None and hours is None:
+            hours = round(span / 60, 2)
+        text = f.get("text", "").strip()
+        error = ("Date must be YYYY-MM-DD." if not DATE_RE.match(when) else
+                 "Describe the work." if not text else
+                 "Start and end must both be times like 09:30, with the end after the start." if (start or end) and span is None else None)
+        if error:
+            flash(error)
+        else:
+            changed = g.store.amend_time_entry(proj, entry, {
+                "date": when, "activity": activity if activity in SRED_ACTIVITIES else "",
+                "start": start, "end": end, "hours": hours, "text": text})
+            flash("Time entry corrected; the change is recorded in its history." if changed else "Nothing changed.")
+            return redirect(url_for("views.timeline", key=key))
+    return render_template("time_entry_form.html", project=proj, entry=entry, activities=SRED_ACTIVITIES)
+
+
 @bp.route("/p/<key>/timeline/<iid>/delete", methods=("POST",))
 def delete_log(key, iid):
     proj = get_project(key, write=True)

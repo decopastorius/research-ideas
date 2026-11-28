@@ -514,3 +514,30 @@ def test_sred_file_tagging(env):
     idx = Document(str(root / key / "SR&ED" / str(_date.today().year) / f"SR&ED evidence index {_date.today().year}.docx"))
     cells = [cell.text for t in idx.tables for r in t.rows for cell in r.cells]
     assert "Protocol v2.docx" in cells and "notes/lab notebook.pdf" in cells
+
+
+def test_time_entry_correction_keeps_history(env):
+    c, root = env
+    key = c.new_project("P", sred="1")
+    c.post(f"/p/{key}/log", {"text": "Ran model", "date": "2026-11-10", "hours": "1"})
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    entry = sred_mod.work_entries(s.items(s.project(key), "timeline"))[0]
+    assert "Edit" in c.text(f"/p/{key}/timeline")
+    c.post(f"/p/{key}/timeline/{entry['id']}/edit", {"text": "Ran model", "date": "2026-11-10", "activity": "Data Analysis",
+                                                       "start": "13:00", "end": "14:30", "hours": ""})
+    fixed = sred_mod.work_entries(s.items(s.project(key), "timeline"))[0]
+    assert (fixed["activity"], fixed["start"], fixed["end"], fixed["hours"]) == ("Data Analysis", "13:00", "14:30", 1.5)
+    assert fixed["created"] == entry["created"]  # original recording time kept
+    assert "activity: (none) → Data Analysis" in fixed["history"] and "hours: 1 → 1.5" in fixed["history"]
+    # A no-op save adds nothing; automatic entries can't be edited.
+    c.post(f"/p/{key}/timeline/{entry['id']}/edit", {"text": "Ran model", "date": "2026-11-10", "activity": "Data Analysis",
+                                                       "start": "13:00", "end": "14:30", "hours": "1.5"})
+    assert s.items(s.project(key), "timeline")[0]["history"].count("\n") == fixed["history"].count("\n")
+    auto = next(t for t in s.items(s.project(key), "timeline") if t["auto"])
+    assert c.get(f"/p/{key}/timeline/{auto['id']}/edit").status_code == 404
+    c.post(f"/p/{key}/sred/generate", {"year": "2026"})
+    from docx import Document
+    ts = Document(str(root / key / "SR&ED" / "2026" / "271 Time sheet 2026.docx"))
+    text = "\n".join(cell.text for t in ts.tables for r in t.rows for cell in r.cells)
+    assert "Ran model *" in text and "activity: (none) → Data Analysis" in text

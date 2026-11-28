@@ -4,6 +4,7 @@
   <span class="tl-text">{% if t['activity'] %}<span class="badge">{{ t['activity'] }}</span> {% endif %}{{ t['text'] }}{% if t['start'] %} <span class="muted small">{{ t['start'] }}–{{ t['end'] }}</span>{% endif %}
     <span class="muted small">{% if t['hours'] %}· {{ '%g'|format(t['hours']) }} h {% endif %}{% if t['by'] %}· {{ t['by'] }}{% endif %}</span></span>
   {% if delete_ok and not t['auto'] %}
+  <a class="small" href="{{ url_for('views.edit_log', key=project['key'], iid=t['id']) }}">Edit</a>
   <form method="post" action="{{ url_for('views.delete_log', key=project['key'], iid=t['id']) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="link small" aria-label="Delete entry">×</button>

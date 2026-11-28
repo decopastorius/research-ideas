@@ -309,6 +309,19 @@ class Store:
         write_atomic(path, render_doc(meta, ent.body_fields(), body))
         return meta["id"]
 
+    def amend_time_entry(self, proj, entry, changes, when=None):
+        """Correct a time entry, appending what changed to its change history."""
+        def show(v):
+            return "(none)" if v in (None, "") else (f"{v:g}" if isinstance(v, float) else str(v).replace("\n", " "))
+        diffs = [f"{k}: {show(entry.get(k))} → {show(v)}" for k, v in changes.items() if show(entry.get(k)) != show(v)]
+        if not diffs:
+            return False
+        stamp = (when or datetime.now()).strftime("%Y-%m-%d %H:%M")
+        line = f"{stamp} by {self.user or 'unknown'}: " + "; ".join(diffs)
+        history = (entry.get("history") or "").strip()
+        self.save_item(proj, "timeline", {**changes, "history": (history + "\n" if history else "") + line}, existing=entry)
+        return True
+
     def delete_item(self, item):
         os.remove(item["_path"])
 

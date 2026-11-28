@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Edit time entry · {{ project['title'] }}{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <p class="crumbs"><a href="{{ url_for('views.timeline', key=project['key']) }}">{{ project['title'] }} · Timeline</a></p>
+  <h1>Correct a time entry</h1>
+  <p class="muted small">Recorded {{ entry['created'].replace('T', ' ')[:16] }}{% if entry['by'] %} by {{ entry['by'] }}{% endif %}.
+    Changes are added to the entry's history rather than replacing it, so the record stays traceable.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>What was done <input name="text" required value="{{ entry['text'] }}"></label>
+    <label>SR&amp;ED activity
+      <select name="activity"><option value="">(not classified)</option>
+        {% for a in activities %}<option {{ 'selected' if a == entry['activity'] }}>{{ a }}</option>{% endfor %}</select></label>
+    <label>Date <input type="date" name="date" value="{{ entry['date'] }}" required></label>
+    <div class="actions-row">
+      <label>Start <input type="time" name="start" value="{{ entry['start'] }}"></label>
+      <label>End <input type="time" name="end" value="{{ entry['end'] }}"></label>
+      <label>Hours <input type="number" name="hours" step="0.01" min="0" value="{{ '%g'|format(entry['hours']) if entry['hours'] is not none else '' }}"></label>
+    </div>
+    <button class="btn primary">Save correction</button>
+  </form>
+  {% if entry['history'] %}
+  <h2>Change history</h2>
+  <pre class="history">{{ entry['history'] }}</pre>
+  {% endif %}
+</section>
+{% endblock %}

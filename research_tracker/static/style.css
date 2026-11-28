@@ -159,3 +159,4 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .sred-files th, .sred-files td { padding: .35rem .4rem; border-top: 1px solid var(--line); text-align: left; }
 .sred-files td:nth-child(n+3), .sred-files th:nth-child(n+3) { text-align: center; }
 .logform input[type=time] { width: 7.5em; }
+.history { white-space: pre-wrap; font: .85rem/1.5 ui-monospace, Menlo, monospace; color: var(--muted); }

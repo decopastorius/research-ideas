@@ -803,6 +803,15 @@ export const SCHEMA = {
     "required": false,
     "ref": "",
     "help": ""
+   },
+   {
+    "name": "history",
+    "label": "Change history",
+    "type": "textarea",
+    "choices": [],
+    "required": false,
+    "ref": "",
+    "help": ""
    }
   ]
  },

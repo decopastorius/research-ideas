@@ -234,8 +234,13 @@ TIMELINE = Entity(
         Field("end", "End time"),
         Field("source", "Source", "select", ["manual", "timer", "calendar"]),
         Field("text", "Text", "textarea"),
+        # Edits to a time entry are appended here (when, who, what changed), never silently overwritten.
+        Field("history", "Change history", "textarea"),
     ],
 )
+
+# Fields of a time entry you can correct after the fact (each change is recorded in its history).
+TIME_EDIT_FIELDS = ["date", "activity", "start", "end", "hours", "text"]
 
 # Fields whose changes get an automatic timeline entry.
 STATUS_FIELDS = ("status", "outcome", "done", "access_status")

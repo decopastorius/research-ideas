@@ -309,9 +309,15 @@ def timesheet_doc(store, proj, year):
     d.h("Time entries")
     d.table(["Date", "Start", "End", "Hours", "Activity", "Description", "Source"],
             [[e["date"], e["start"], e["end"], fmt_hours(e["hours"] or 0), e["activity"] or "(not classified)",
-              e["text"], e["source"] or "manual"] for e in entries], [12, 7, 7, 7, 17, 38, 12])
+              e["text"] + (" *" if e.get("history") else ""), e["source"] or "manual"] for e in entries], [12, 7, 7, 7, 17, 38, 12])
     if not entries:
         d.p("No time entries recorded for this year.", muted=True)
+    amended = [e for e in entries if e.get("history")]
+    if amended:
+        d.h("Corrections (entries marked *)")
+        d.p("Each correction was recorded when it was made; the original entry's creation time is kept.", muted=True)
+        d.table(["Entry", "Recorded", "Corrections"],
+                [[f"{e['date']}: {e['text']}", e["created"].replace("T", " ")[:16], e["history"]] for e in amended], [30, 16, 54])
     return d
 
 
@@ -369,7 +375,8 @@ def notebook_doc(store, proj, year):
         "corrections are added as new entries rather than edits, and Dropbox keeps version history for every file.", muted=True)
     d.table(["Date", "Recorded", "By", "Type", "Entry"],
             [[t["date"], t["created"].replace("T", " ")[:16], t["by"], (t["activity"] or t["kind"]) if not t["auto"] else t["kind"],
-              t["text"] + (f" ({fmt_hours(t['hours'])} h)" if t["hours"] else "")] for t in rows], [12, 16, 12, 16, 44])
+              t["text"] + (f" ({fmt_hours(t['hours'])} h)" if t["hours"] else "")
+              + (f"\nCorrected: {t['history']}" if t.get("history") else "")] for t in rows], [12, 16, 12, 16, 44])
     if not rows:
         d.p("No records for this year.", muted=True)
     return d
