@@ -649,3 +649,21 @@ def test_time_calendar_feed_and_outlook_batches(env):
     r = c.post("/outlook/time.ics")
     assert b"Wrote methods" in r.data and b"Ran model" not in r.data  # only new entries in each batch
     assert feed.read_text().count("BEGIN:VEVENT") == 2  # the subscription calendar has everything
+
+
+def test_non_sred_time_kept_out_of_sred_totals(env):
+    c, root = env
+    key = c.new_project("P", sred="1")
+    assert "<option>Non-SR&amp;ED</option>" in c.text(f"/p/{key}/timeline")  # both log forms offer it
+    assert "<option>Data Analysis</option>" in c.text(f"/p/{key}/timeline")
+    c.post(f"/p/{key}/log", {"text": "Analysis", "date": "2026-11-10", "hours": "3", "activity": "Data Analysis"})
+    c.post(f"/p/{key}/log", {"text": "Teaching", "date": "2026-11-10", "hours": "2", "activity": "Non-SR&ED"})
+    c.post(f"/p/{key}/log", {"text": "Unsure", "date": "2026-11-10", "hours": "1"})
+    c.post(f"/p/{key}/sred/generate", {"year": "2026"})
+    from docx import Document
+    doc = Document(str(root / key / "SR&ED" / "2026" / "271 Time sheet 2026.docx"))
+    text = "\n".join(p.text for p in doc.paragraphs) + "\n".join(cl.text for t in doc.tables for r in t.rows for cl in r.cells)
+    assert "SR&ED hours: 3" in text and "All hours recorded: 6" in text
+    assert "Non-SR&ED" in text and "(not classified)" in text
+    page = c.text(f"/p/{key}")
+    assert "1 without an SR&amp;ED activity" in page  # Non-SR&ED counts as classified

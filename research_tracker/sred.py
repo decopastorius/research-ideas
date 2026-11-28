@@ -19,7 +19,7 @@ import os
 import re
 from datetime import date, datetime
 
-from .entities import ENTITIES, SECTION_SRED_LINES, SRED_ACTIVITIES, SRED_LINES
+from .entities import ENTITIES, NON_SRED, SECTION_SRED_LINES, SRED_ACTIVITIES, SRED_LINES
 from .store import PROJECT_FILE, parse_doc, render_doc, write_atomic
 
 FOLDER = "SR&ED"
@@ -294,15 +294,21 @@ def timesheet_doc(store, proj, year):
     d = Doc(f"Time sheet {year}", "271", proj["title"])
     people = sorted({e["by"] for e in entries if e["by"]})
     total = sum(e["hours"] or 0 for e in entries)
-    d.kv([("Period", f"{year}-01-01 to {year}-12-31"), ("Employee(s)", ", ".join(people)), ("Total hours", fmt_hours(total))])
+    sred_total = sum(e["hours"] or 0 for e in entries if e["activity"] in SRED_ACTIVITIES)
+    d.kv([("Period", f"{year}-01-01 to {year}-12-31"), ("Employee(s)", ", ".join(people)),
+          ("SR&ED hours", fmt_hours(sred_total)), ("All hours recorded", fmt_hours(total))])
     d.p("Hours are recorded in Research Tracker as they happen (timer, work log or calendar meeting) and each entry is "
-        "kept as a separate dated file. Entries without an SR&ED activity are listed as 'not classified'.", muted=True)
+        f"kept as a separate dated file. SR&ED hours are those classified under one of the SR&ED activities; time marked "
+        f"'{NON_SRED}' is shown separately, and entries not yet classified are listed as 'not classified'.", muted=True)
     by_act = hours_by(entries, lambda e: e["activity"] or "(not classified)")
     d.h("Hours by SR&ED activity")
-    order = SRED_ACTIVITIES + ["(not classified)"]
-    d.table(["Activity", "Hours", "Share"],
-            [[a, fmt_hours(by_act[a]), f"{100 * by_act[a] / total:.0f}%" if total else ""] for a in order if a in by_act],
-            [55, 20, 25])
+    d.table(["Activity", "Hours", "Share of SR&ED hours"],
+            [[a, fmt_hours(by_act[a]), f"{100 * by_act[a] / sred_total:.0f}%" if sred_total else ""]
+             for a in SRED_ACTIVITIES if a in by_act], [55, 20, 25])
+    other = [[a, fmt_hours(by_act[a])] for a in (NON_SRED, "(not classified)") if a in by_act]
+    if other:
+        d.h("Other time (not counted as SR&ED)")
+        d.table(["", "Hours"], other, [75, 25])
     by_month = hours_by(entries, lambda e: e["date"][:7])
     d.h("Hours by month")
     d.table(["Month", "Hours"], [[m, fmt_hours(h)] for m, h in sorted(by_month.items())], [50, 50])

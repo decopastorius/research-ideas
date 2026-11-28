@@ -9,8 +9,10 @@ from flask import (
 from . import inbox, mailimport, ris, timecal
 from . import settings as settings_mod
 from . import sred
-from .entities import (ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES, SRED_ACTIVITIES,
-                       SRED_LINES, STATUS_FIELDS)
+from .entities import (ENTITIES, MILESTONE_VALUES, NON_SRED, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES,
+                       SRED_ACTIVITIES, SRED_LINES, STATUS_FIELDS)
+
+ALL_ACTIVITIES = SRED_ACTIVITIES + [NON_SRED]  # choices for a time entry
 from .store import PROJECT_BODY, PROJECT_FIELDS
 
 bp = Blueprint("views", __name__)
@@ -303,7 +305,7 @@ def project(key):
         "project.html", project=proj, can_edit=proj["writable"],
         sections=sections, entities=ENTITIES, order=SECTION_ORDER, refs=ref_lookup(proj),
         timeline=timeline[:12], statuses=PROJECT_STATUSES,
-        today=today(), conflicts=g.store.conflicts(proj), activities=SRED_ACTIVITIES,
+        today=today(), conflicts=g.store.conflicts(proj), activities=ALL_ACTIVITIES,
         sred_panel=sred_panel(proj, sections, timeline) if proj["sred"] else None,
     )
 
@@ -363,7 +365,7 @@ def timeline(key):
     hours = sum(r["hours"] or 0 for r in rows if not r["auto"])
     return render_template(
         "timeline.html", project=proj, can_edit=proj["writable"], months=months,
-        show_auto=show_auto, total_hours=hours, today=today(),
+        show_auto=show_auto, total_hours=hours, today=today(), activities=ALL_ACTIVITIES,
     )
 
 
@@ -381,7 +383,7 @@ def log_work(key):
     except ValueError:
         hours = None
     activity = request.form.get("activity", "")
-    activity = activity if activity in SRED_ACTIVITIES else ""
+    activity = activity if activity in ALL_ACTIVITIES else ""
     start, end = request.form.get("start", "").strip(), request.form.get("end", "").strip()
     span = minutes_between(start, end)
     if span is not None and hours is None:
@@ -476,11 +478,11 @@ def edit_log(key, iid):
             flash(error)
         else:
             changed = g.store.amend_time_entry(proj, entry, {
-                "date": when, "activity": activity if activity in SRED_ACTIVITIES else "",
+                "date": when, "activity": activity if activity in ALL_ACTIVITIES else "",
                 "start": start, "end": end, "hours": hours, "text": text})
             flash("Time entry corrected; the change is recorded in its history." if changed else "Nothing changed.")
             return redirect(url_for("views.timeline", key=key))
-    return render_template("time_entry_form.html", project=proj, entry=entry, activities=SRED_ACTIVITIES)
+    return render_template("time_entry_form.html", project=proj, entry=entry, activities=ALL_ACTIVITIES)
 
 
 @bp.route("/p/<key>/timeline/<iid>/delete", methods=("POST",))

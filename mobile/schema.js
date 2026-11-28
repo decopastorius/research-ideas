@@ -758,7 +758,8 @@ export const SCHEMA = {
      "Data Analysis",
      "Statistical/Mathematical Modeling",
      "Preliminary Results",
-     "Conclusions"
+     "Conclusions",
+     "Non-SR&ED"
     ],
     "required": false,
     "ref": "",
@@ -888,6 +889,7 @@ export const SCHEMA = {
    "Preliminary Results",
    "Conclusions"
   ],
+  "non_sred": "Non-SR&ED",
   "section_lines": {
    "actions": [
     "270"

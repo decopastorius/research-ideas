@@ -11,8 +11,8 @@ import os
 from dataclasses import asdict
 
 from . import inbox
-from .entities import (ENTITIES, MILESTONE_VALUES, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES, SRED_ACTIVITIES,
-                       SRED_LINES, STATUS_FIELDS, TIMELINE)
+from .entities import (ENTITIES, MILESTONE_VALUES, NON_SRED, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES,
+                       SRED_ACTIVITIES, SRED_LINES, STATUS_FIELDS, TIMELINE)
 from .store import PROJECT_FIELDS
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mobile", "schema.js")
@@ -33,7 +33,7 @@ def export():
         "timeline": entity_dict(TIMELINE),
         "project_fields": [asdict(f) for f in PROJECT_FIELDS],
         "status_fields": list(STATUS_FIELDS),
-        "sred": {"lines": SRED_LINES, "activities": SRED_ACTIVITIES, "section_lines": SECTION_SRED_LINES},
+        "sred": {"lines": SRED_LINES, "activities": SRED_ACTIVITIES, "non_sred": NON_SRED, "section_lines": SECTION_SRED_LINES},
         "milestone_values": sorted(MILESTONE_VALUES),
         "inbox": {
             "folder": inbox.INBOX,

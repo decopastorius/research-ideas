@@ -214,6 +214,9 @@ SRED_ACTIVITIES = [
     "Statistical/Mathematical Modeling", "Preliminary Results", "Conclusions",
 ]
 
+# Time you deliberately mark as not SR&ED work (kept out of the SR&ED totals).
+NON_SRED = "Non-SR&ED"
+
 # Which evidence line(s) each kind of record supports.
 SECTION_SRED_LINES = {
     "actions": ["270"], "hypotheses": ["270", "272"], "datasets": ["271"], "analyses": ["272", "277"],
@@ -229,7 +232,7 @@ TIMELINE = Entity(
         Field("by", "By"),
         Field("hours", "Hours", "number"),
         Field("auto", "Automatic", "checkbox"),
-        Field("activity", "SR&ED activity", "select", [""] + SRED_ACTIVITIES),
+        Field("activity", "SR&ED activity", "select", [""] + SRED_ACTIVITIES + [NON_SRED]),
         Field("start", "Start time"),
         Field("end", "End time"),
         Field("source", "Source", "select", ["manual", "timer", "calendar"]),
