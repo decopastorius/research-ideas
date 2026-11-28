@@ -1,5 +1,5 @@
 import { SCHEMA } from "./schema.js";
-import { DROPBOX_APP_KEY, DEFAULT_ROOTS } from "./config.js";
+import { APP_VERSION, DROPBOX_APP_KEY, DEFAULT_ROOTS } from "./config.js";
 import { AuthError, Dropbox, OfflineError } from "./dropbox.js";
 import { ConflictError, ReadOnlyError, Repo, entityFor } from "./repo.js";
 import { parseNote, prefill, todayIso } from "./format.js";
@@ -877,7 +877,8 @@ function settingsView() {
   <section class="card">
     <button class="btn" id="clearcache">Clear data cached on this device</button>
     <button class="btn danger" id="signout">Sign out of Dropbox</button>
-  </section>`;
+  </section>
+  <p class="muted small">App version ${h(APP_VERSION)}</p>`;
   document.getElementById("setform").onsubmit = async (ev) => {
     ev.preventDefault();
     const f = new FormData(ev.target);

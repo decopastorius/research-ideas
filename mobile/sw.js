@@ -1,6 +1,6 @@
 // Keeps the app's own files available offline. Your Dropbox data is cached by the app
 // itself (IndexedDB); requests to Dropbox are never intercepted here.
-const CACHE = "research-tracker-v1";
+const CACHE = "research-tracker-v2";
 const SHELL = ["./", "index.html", "style.css", "app.js", "repo.js", "dropbox.js", "format.js", "schema.js",
   "config.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
@@ -18,7 +18,9 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // "no-cache" makes the browser check with the server every time instead of reusing a
+    // copy for up to 10 minutes, so a new version shows up on the next launch.
+    fetch(e.request, { cache: "no-cache" })
       .then((res) => {
         if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
         return res;
