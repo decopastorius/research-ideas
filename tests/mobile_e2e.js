@@ -254,11 +254,16 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await shot("m-sred");
 
   await page.goto(APP + "#/");
-  await page.locator('.chip[data-id="log"]').click();
-  await page.selectOption('select[name="cap-activity"]', "Study Design");
-  await page.fill("#cap-text", "Protocol revisions");
-  await page.click("#cap-timer");
-  await page.locator("#timer:not([hidden])").waitFor();
+  await page.selectOption("#track-project", "statin-use-and-dementia-risk");
+  await page.click("#track-start");
+  await page.locator(".sheet").waitFor();
+  check(await page.locator("#timer:not([hidden])").count() === 1, "the clock starts as soon as Start is tapped");
+  check(await page.locator(".activity-grid .chip", { hasText: "Not SR&ED" }).count() === 1, "activity choices include Not SR&ED");
+  await page.fill("#sheet-note", "Protocol revisions");
+  await shot("m-sheet");
+  await page.locator(".activity-grid .chip", { hasText: "Study Design" }).click();
+  await page.click("#sheet-ok");
+  await page.locator("#timer .badge", { hasText: "Study Design" }).waitFor();
   // Pretend it has been running for 90 minutes, then stop it.
   await page.evaluate(() => {
     const t = JSON.parse(localStorage.getItem("rt.timer"));
@@ -270,6 +275,23 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   check(true, "timer survives reopening the app and shows elapsed time");
   await shot("m-timer");
   await page.click("#timer-stop");
+  await page.locator(".toast.show a", { hasText: "Edit" }).waitFor();
+  check(true, "after stopping, the confirmation links to the new entry");
+  await page.goto(APP + "#/");
+  await page.locator("#time-today", { hasText: "Protocol revisions" }).waitFor();
+  await shot("m-home-time");
+  check(true, "home screen lists today's time entries");
+
+  // Start without choosing: Stop asks for the activity; choose Not SR&ED.
+  await page.click("#track-start");
+  await page.locator(".sheet").waitFor();
+  await page.fill("#sheet-note", "Department meeting");
+  await page.click("#sheet-later");
+  await page.locator("#timer .badge", { hasText: "Choose activity" }).waitFor();
+  await page.click("#timer-stop");
+  await page.locator(".sheet", { hasText: "Which activity was this?" }).waitFor();
+  await page.locator(".activity-grid .chip", { hasText: "Not SR&ED" }).click();
+  await page.click("#sheet-ok");
   await page.locator("#timer[hidden]").waitFor({ state: "attached" });
   check(await page.evaluate(() => localStorage.getItem("rt.timer")) === null, "stopping the timer logs the time");
   const feed = disk("/Research Projects/_Time tracking.ics");

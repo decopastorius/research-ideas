@@ -510,9 +510,20 @@ export class Repo {
   }
 
   async log(proj, text, kind = "change", { auto = true, when = null, hours = null, activity = "", start = "", end = "", source = "manual" } = {}) {
-    await this.saveItem(proj, "timeline", {
+    return this.saveItem(proj, "timeline", {
       date: when || todayIso(), kind, by: this.user, hours, auto, text, activity, start, end, source,
     });
+  }
+
+  // Time entries across all projects since a date (for "Time today"): [{entry, project}]
+  async recentTime(sinceIso) {
+    const out = [];
+    for (const p of await this.projects()) {
+      for (const t of await this.items(p, "timeline")) {
+        if (!t.auto && t.kind === "work" && t.date >= sinceIso) out.push({ entry: t, project: p });
+      }
+    }
+    return out.sort((a, b) => (`${b.entry.date} ${b.entry.start || ""}` > `${a.entry.date} ${a.entry.start || ""}` ? 1 : -1));
   }
 
   // ---- inbox notes

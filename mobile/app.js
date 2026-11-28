@@ -88,7 +88,8 @@ function setActiveTab(name) {
 
 // ------------------------------------------------------------------ time tracking
 
-const ACTIVITIES = SCHEMA.sred.activities;
+const ACTIVITIES = [...SCHEMA.sred.activities, SCHEMA.sred.non_sred];
+const NON_SRED = SCHEMA.sred.non_sred;
 const LS_TIMER = "rt.timer";
 const LS_ACTIVITY = "rt.lastActivity";
 const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
@@ -99,9 +100,44 @@ function minutesBetween(start, end) {
   return a !== null && b !== null && b > a ? b - a : null;
 }
 
+const activityLabel = (a) => (a === NON_SRED ? "Not SR&ED" : a);
 const activitySelect = (name = "activity", selected = lsGet(LS_ACTIVITY, "")) =>
   `<select name="${name}" aria-label="SR&amp;ED activity"><option value="">SR&amp;ED activity…</option>${
-    ACTIVITIES.map((a) => `<option ${a === selected ? "selected" : ""}>${h(a)}</option>`).join("")}</select>`;
+    ACTIVITIES.map((a) => `<option value="${h(a)}" ${a === selected ? "selected" : ""}>${h(activityLabel(a))}</option>`).join("")}</select>`;
+
+// A bottom sheet asking what you're working on and which activity it is.
+// Resolves to {note, activity} (activity "" = decide later) or null if closed.
+function timerSheet({ note = "", activity = "", title = "What are you working on?", confirm = "Done", allowLater = true } = {}) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement("div");
+    wrap.className = "sheet-wrap";
+    wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="${h(title)}">
+      <h2>${h(title)}</h2>
+      <input id="sheet-note" placeholder="e.g. Revise cohort definition" value="${h(note)}" autocomplete="off">
+      <p class="muted small">SR&amp;ED activity</p>
+      <div class="activity-grid">${ACTIVITIES.map((a) => `<button type="button" class="chip ${a === activity ? "on" : ""} ${
+        a === NON_SRED ? "non-sred" : ""}" data-a="${h(a)}">${h(a === NON_SRED ? "Not SR&ED" : a)}</button>`).join("")}</div>
+      <div class="row-inline sheet-actions">
+        ${allowLater ? `<button type="button" class="btn" id="sheet-later">Decide later</button>` : ""}
+        <button type="button" class="btn primary" id="sheet-ok">${h(confirm)}</button>
+      </div></div>`;
+    document.body.appendChild(wrap);
+    let chosen = activity;
+    const close = (value) => { wrap.remove(); resolve(value); };
+    wrap.querySelectorAll(".activity-grid .chip").forEach((b) => (b.onclick = () => {
+      chosen = b.dataset.a;
+      wrap.querySelectorAll(".activity-grid .chip").forEach((x) => x.classList.toggle("on", x === b));
+    }));
+    const note_ = () => wrap.querySelector("#sheet-note").value.trim();
+    wrap.querySelector("#sheet-ok").onclick = () => {
+      if (!allowLater && !chosen) return toast("Choose an activity (or Not SR&ED).", { error: true });
+      close({ note: note_(), activity: chosen });
+    };
+    const later = wrap.querySelector("#sheet-later");
+    if (later) later.onclick = () => close({ note: note_(), activity: chosen || "" });
+    wrap.addEventListener("click", (ev) => { if (ev.target === wrap) close(null); });
+  });
+}
 
 function renderTimer() {
   const bar = document.getElementById("timer");
@@ -109,37 +145,62 @@ function renderTimer() {
   if (!t || !repo) { bar.hidden = true; return; }
   const mins = Math.max(0, Math.round((Date.now() - new Date(t.started).getTime()) / 60000));
   bar.hidden = false;
-  bar.innerHTML = `<span>⏱ <strong>${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m</strong>
-    · ${h(short(t.title, 26))}${t.activity ? ` · ${h(t.activity)}` : ""}</span>
+  bar.innerHTML = `<button class="timer-info" id="timer-edit" aria-label="Edit running timer">⏱ <strong>${Math.floor(mins / 60)}h ${
+    String(mins % 60).padStart(2, "0")}m</strong> · ${h(short(t.title, 22))}${t.note ? ` · ${h(short(t.note, 26))}` : ""}<br>
+    ${t.activity ? `<span class="badge">${h(t.activity === NON_SRED ? "Not SR&ED" : t.activity)}</span>`
+      : `<span class="badge q">Choose activity</span>`}</button>
     <button class="btn small primary" id="timer-stop">Stop</button>`;
   document.getElementById("timer-stop").onclick = stopTimer;
+  document.getElementById("timer-edit").onclick = editTimer;
 }
 setInterval(renderTimer, 30000);
 
-function startTimer(proj, activity, note) {
+async function editTimer() {
+  const t = lsGet(LS_TIMER, null);
+  if (!t) return;
+  const r = await timerSheet({ note: t.note, activity: t.activity, title: "Running timer" });
+  if (!r) return;
+  const now = lsGet(LS_TIMER, null);
+  if (!now) return;
+  lsSet(LS_TIMER, { ...now, note: r.note, activity: r.activity });
+  if (r.activity) lsSet(LS_ACTIVITY, r.activity);
+  renderTimer();
+}
+
+// Start the clock at once, then ask what it's for (you can answer later).
+async function startTimer(proj, activity = "", note = "") {
   if (lsGet(LS_TIMER, null)) return toast("A timer is already running. Stop it first.", { error: true });
   lsSet(LS_TIMER, { key: proj.key, title: proj.title, activity, note, started: new Date().toISOString() });
-  if (activity) lsSet(LS_ACTIVITY, activity);
+  lsSet(LS_LAST_PROJECT, proj.key);
   renderTimer();
-  toast(`Timer started for ${short(proj.title, 30)}.`);
+  if (!activity) await editTimer();
+  else lsSet(LS_ACTIVITY, activity);
 }
 
 async function stopTimer() {
-  const t = lsGet(LS_TIMER, null);
+  let t = lsGet(LS_TIMER, null);
   if (!t) return;
-  const started = new Date(t.started), ended = new Date();
+  const ended = new Date();
+  if (!t.activity) {
+    const r = await timerSheet({ note: t.note, activity: "", title: "Which activity was this?", confirm: "Stop & save" });
+    if (!r) return; // closed: keep timing
+    t = { ...t, note: r.note, activity: r.activity };
+  }
+  const started = new Date(t.started);
   const minutes = Math.max(1, Math.round((ended - started) / 60000));
   const proj = await repo.project(t.key);
   if (!proj) { localStorage.removeItem(LS_TIMER); renderTimer(); return toast("That project no longer exists.", { error: true }); }
   const sameDay = todayIso(started) === todayIso(ended);
   try {
-    await repo.log(proj, t.note || `${t.activity || "Work"} (timer)`, "work", {
+    const id = await repo.log(proj, t.note || `${t.activity || "Work"} (timer)`, "work", {
       auto: false, when: todayIso(started), hours: Math.round(minutes / 60 * 100) / 100, activity: t.activity || "",
       start: hhmm(started), end: sameDay ? hhmm(ended) : "", source: "timer",
     });
+    if (t.activity) lsSet(LS_ACTIVITY, t.activity);
     localStorage.removeItem(LS_TIMER);
     renderTimer();
-    toast(`Logged ${Math.floor(minutes / 60)}h ${minutes % 60}m in ${short(proj.title, 30)}.`);
+    toast(`Logged ${Math.floor(minutes / 60)}h ${minutes % 60}m in ${short(proj.title, 30)}.`,
+      { link: `#/p/${enc(proj.key)}/timeline/${enc(id)}`, linkText: "Edit", ms: 7000 });
     refreshTimeFeed();
     rerenderIfIdle();
   } catch (e) { showError(e); }
@@ -405,14 +466,32 @@ async function homeView() {
   const writable = projects;
   const last = lsGet(LS_LAST_PROJECT, "");
   const { deadlines, actions, today } = await dashboardData(projects);
+  const recent = await repo.recentTime(todayIso());
   if (seq !== routeSeq) return;
   const missing = repo.missingRoots.length
     ? `<div class="card warn">Folder not found in your Dropbox: ${repo.missingRoots.map((r) => `<code>${h(r)}</code>`).join(", ")}.
       <span class="muted small">(Dropbox says: ${h(repo.missingReason || "not found")})</span>
       <a class="btn primary" href="#/folders">Choose your project folders</a></div>` : "";
 
+  const running = lsGet(LS_TIMER, null);
   view.innerHTML = `
   ${missing}
+  <section class="card track">
+    <div class="row-inline">
+      <select id="track-project" aria-label="Project to track time for">
+        ${writable.map((p) => `<option value="${h(p.key)}" ${p.key === last ? "selected" : ""}>${h(short(p.title, 40))}</option>`).join("")}
+      </select>
+      <button class="btn primary big" id="track-start" ${running || !writable.length ? "disabled" : ""}>${running ? "Timing…" : "▶ Start"}</button>
+    </div>
+  </section>
+
+  ${recent.length ? `<section class="card" id="time-today"><h2>Time today</h2>
+    ${recent.map(({ entry: t, project: p }) => `<a class="line" href="#/p/${enc(p.key)}/timeline/${enc(t.id)}">
+      <span class="date">${t.start ? h(t.start) + (t.end ? `–${h(t.end)}` : "") : "—"}</span>
+      <span>${h(t.text)}<br><span class="muted small">${h(short(p.title, 30))} · ${t.hours ? `${t.hours} h · ` : ""}${
+        t.activity ? h(activityLabel(t.activity)) : '<span class="overdue">choose activity</span>'}</span></span></a>`).join("")}
+  </section>` : ""}
+
   <section class="card capture">
     <textarea id="cap-text" rows="3" placeholder="Jot something down… (first line is the title)"></textarea>
     <div class="chips" role="radiogroup" aria-label="What is it?">
@@ -428,7 +507,6 @@ async function homeView() {
     <div class="row-inline cap-log" id="cap-log" hidden>
       ${activitySelect("cap-activity")}
       <input type="number" id="cap-hours" step="0.25" min="0" placeholder="hrs" inputmode="decimal" aria-label="Hours">
-      <button class="btn" id="cap-timer" type="button">Start timer</button>
     </div>
   </section>
 
@@ -465,13 +543,11 @@ async function homeView() {
     projSel.disabled = chosen.id === "project";
     document.getElementById("cap-log").hidden = chosen.id !== "log";
   };
-  document.getElementById("cap-timer").onclick = async () => {
-    const proj = await repo.project(projSel.value);
+  document.getElementById("track-start").onclick = async () => {
+    const proj = await repo.project(document.getElementById("track-project").value);
     if (!proj) return toast("Create a project first.", { error: true });
-    lsSet(LS_LAST_PROJECT, proj.key);
-    const note = parseNote(text.value);
-    startTimer(proj, view.querySelector('select[name="cap-activity"]').value, note.title + (note.body ? `: ${note.body}` : ""));
-    text.value = "";
+    await startTimer(proj);
+    homeView();
   };
   chips.forEach((c) => (c.onclick = () => pick(c.dataset.id)));
   const text = document.getElementById("cap-text");
