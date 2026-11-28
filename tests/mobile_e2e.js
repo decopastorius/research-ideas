@@ -93,6 +93,11 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   const ctx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
   await ctx.route("https://app.test/**", (route) => {
     let p = new URL(route.request().url()).pathname.replace(/^\//, "") || "index.html";
+    if (p === "config.js") {
+      // Test the path where the app key is typed in, independent of the key built into config.js.
+      return route.fulfill({ status: 200, headers: { "content-type": "text/javascript" },
+        body: 'export const DROPBOX_APP_KEY = ""; export const DEFAULT_ROOTS = ["/Research Projects"];' });
+    }
     const f = path.join(MOBILE, p);
     if (!fs.existsSync(f)) return route.fulfill({ status: 404, body: "not found" });
     route.fulfill({ status: 200, headers: { "content-type": TYPES[path.extname(f)] || "text/plain" }, body: fs.readFileSync(f) });
