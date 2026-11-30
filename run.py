@@ -88,7 +88,7 @@ def keep_updated():
                 ensure_venv()  # install anything new the update needs
             except Exception:
                 pass
-            os._exit(3)  # macOS restarts the background copy (it only does so after a non-zero exit)
+            restart_background()
 
 
 def update_before_start(args):
@@ -116,6 +116,43 @@ def protected_location():
     return None
 
 
+STARTER = os.path.join(HOME, "start-background.command")
+
+
+def starter_script():
+    """Shell script that starts the background copy from inside Terminal, then closes its window.
+
+    macOS gives a program started from Terminal the same file access as Terminal (which you've
+    already allowed to read Dropbox), whereas a program started directly at login gets none.
+    """
+    q = lambda p: "'" + p.replace("'", "'\\''") + "'"
+    return "\n".join([
+        "#!/bin/bash",
+        "# Started at login by Research Tracker (see run.py). Safe to delete; run 'Stop starting at login' to undo.",
+        f"cd {q(HERE)} || exit 1",
+        f"PYTHONDONTWRITEBYTECODE=1 nohup {q(PY)} {q(os.path.abspath(__file__))} --background >> {q(LOG)} 2>&1 < /dev/null &",
+        "disown",
+        "(sleep 2; osascript -e 'tell application \"Terminal\" to close (every window whose name contains \"start-background\")' "
+        ">/dev/null 2>&1) &",
+        "exit 0",
+        "",
+    ])
+
+
+def agent_plist():
+    return {
+        "Label": LABEL,
+        # Open the starter in Terminal, hidden and in the background (-g -j).
+        "ProgramArguments": ["/usr/bin/open", "-g", "-j", "-a", "Terminal", STARTER],
+        "RunAtLoad": True,
+    }
+
+
+def stop_background():
+    """Stop a running background copy (started by the agent or by an update restart)."""
+    subprocess.call(["pkill", "-f", f"{os.path.abspath(__file__)} --background"], stderr=subprocess.DEVNULL)
+
+
 def install_login():
     """Start Research Tracker in the background whenever you log in to this Mac."""
     if sys.platform != "darwin":
@@ -125,33 +162,39 @@ def install_login():
         sys.exit(f"The Research Tracker folder is inside {where}, which macOS doesn't let programs started at login read.\n"
                  "Move the Research Tracker folder to your home folder (Finder: Go > Home), then run this again from there.")
     ensure_venv()
+    os.makedirs(HOME, exist_ok=True)
+    with open(STARTER, "w") as f:
+        f.write(starter_script())
+    os.chmod(STARTER, 0o755)
+    uid = os.getuid()
+    subprocess.call(["launchctl", "bootout", f"gui/{uid}", AGENT], stderr=subprocess.DEVNULL)  # also stops an older setup
+    stop_background()
     os.makedirs(os.path.dirname(AGENT), exist_ok=True)
     with open(AGENT, "wb") as f:
-        plistlib.dump({
-            "Label": LABEL,
-            "ProgramArguments": [PY, os.path.abspath(__file__), "--background"],
-            "RunAtLoad": True,
-            "KeepAlive": {"SuccessfulExit": False},  # restart if it crashes, not if it exits normally
-            "EnvironmentVariables": {"PYTHONDONTWRITEBYTECODE": "1"},
-            "StandardOutPath": LOG, "StandardErrorPath": LOG,
-            "WorkingDirectory": HERE,
-        }, f)
-    uid = os.getuid()
-    subprocess.call(["launchctl", "bootout", f"gui/{uid}", AGENT], stderr=subprocess.DEVNULL)
+        plistlib.dump(agent_plist(), f)
     if subprocess.call(["launchctl", "bootstrap", f"gui/{uid}", AGENT]) != 0:
         subprocess.call(["launchctl", "load", "-w", AGENT])
     print("Research Tracker will now start by itself when you log in, and is starting now in the background.\n"
-          f"Open it any time at {URL} (or double-click Start Research Tracker).\n"
-          "If macOS asks whether Python may access files in Dropbox, choose Allow: that's how it records file activity.")
+          "A Terminal window may flash up for a moment and close; that's expected.\n"
+          f"Open it any time at {URL} (or double-click Start Research Tracker).")
 
 
 def remove_login():
-    if os.path.exists(AGENT):
+    had = os.path.exists(AGENT)
+    if had:
         subprocess.call(["launchctl", "bootout", f"gui/{os.getuid()}", AGENT], stderr=subprocess.DEVNULL)
         os.remove(AGENT)
-        print("Research Tracker will no longer start at login (and has been stopped).")
-    else:
-        print("Research Tracker wasn't set to start at login.")
+    stop_background()
+    print("Research Tracker will no longer start at login (and has been stopped)." if had
+          else "Research Tracker wasn't set to start at login (any background copy has been stopped).")
+
+
+def restart_background():
+    """After an update: start a fresh background copy (it waits for this one to exit), then exit."""
+    log = open(LOG, "a")
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "--background"], cwd=HERE, stdout=log, stderr=log,
+                     stdin=subprocess.DEVNULL, start_new_session=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    os._exit(0)
 
 
 if __name__ == "__main__":

@@ -318,9 +318,10 @@ folders (`.git`, `node_modules`, `renv`, …) are ignored.
 
 **Start at login (Mac).** Double-click **Start at login (Mac).command** once, and Research
 Tracker runs in the background whenever you're logged in, recording file activity. Open it
-any time at <http://127.0.0.1:5151> or with **Start Research Tracker.command**. If macOS asks
-whether Python may access files in Dropbox, choose **Allow**. To undo it, double-click
-**Stop starting at login (Mac).command**.
+any time at <http://127.0.0.1:5151> or with **Start Research Tracker.command**. At login a
+Terminal window may flash up and close: the app is started through Terminal because macOS gives it
+Terminal's access to Dropbox (a program started directly at login can't read Dropbox). To undo
+it, double-click **Stop starting at login (Mac).command**.
 
 ## Updates
 
