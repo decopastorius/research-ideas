@@ -32,7 +32,7 @@ def create_app(test_config=None):
                 abort(400, "Your session expired (the app was probably restarted). Go back, reload the page and try again.")
         g.settings = settings_mod.load(app.config["SETTINGS_PATH"])
         g.store = Store(g.settings["roots"], g.settings["name"])
-        if (not g.settings["roots"] or not g.settings["name"]) and request.endpoint not in ("views.settings", "static"):
+        if (not g.settings["roots"] or not g.settings["name"]) and request.endpoint not in ("views.settings", "static", "loaded_version"):
             return redirect(url_for("views.settings"))
 
     @app.context_processor
@@ -40,6 +40,17 @@ def create_app(test_config=None):
         if "csrf_token" not in session:
             session["csrf_token"] = secrets.token_urlsafe(32)
         return {"csrf_token": session["csrf_token"]}
+
+    # Which version of the code this running copy loaded (so a newer copy can replace an older one).
+    try:
+        import updater
+        app.config["LOADED_VERSION"] = updater.local_head(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) or ""
+    except ImportError:
+        app.config["LOADED_VERSION"] = ""
+
+    @app.route("/_version")
+    def loaded_version():
+        return {"version": app.config["LOADED_VERSION"]}
 
     @app.template_filter("short")
     def short(text, n=90):

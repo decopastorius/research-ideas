@@ -208,8 +208,32 @@ def agent_plist():
 
 
 def stop_background():
-    """Stop a running background copy (started by the agent or by an update restart)."""
-    subprocess.call(["pkill", "-f", f"{os.path.abspath(__file__)} --background"], stderr=subprocess.DEVNULL)
+    """Stop any running copy of this app (background, or opened from Terminal)."""
+    subprocess.call(["pkill", "-f", os.path.abspath(__file__)], stderr=subprocess.DEVNULL)
+
+
+def running_version():
+    """Version of the code the copy currently answering on PORT loaded ("" for copies too old to say)."""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(URL + "_version", timeout=3) as r:
+            return json.load(r).get("version", "")
+    except Exception:
+        return ""
+
+
+def replace_older_copy():
+    """If the copy holding the port runs older code than what's on disk, stop it so this one can start."""
+    sys.path.insert(0, HERE)
+    import updater
+    mine = updater.local_head(HERE) or ""
+    if mine and running_version() != mine:
+        r = subprocess.run(["lsof", "-ti", f"tcp:{PORT}", "-sTCP:LISTEN"], capture_output=True, text=True)
+        for pid in r.stdout.split():
+            cmd = subprocess.run(["ps", "-o", "command=", "-p", pid], capture_output=True, text=True).stdout
+            if "run.py" in cmd:  # only ever stop a copy of this app
+                subprocess.call(["kill", pid])
 
 
 def install_login():
@@ -272,8 +296,12 @@ if __name__ == "__main__":
             sys.exit(0)
         # Started at login while another copy is open: wait and take over when it closes,
         # rather than exiting (which would leave nothing running once that copy is closed).
+        waited = 0
         while already_running():
-            time.sleep(10)
+            if waited == 20:  # still blocked after 20 s: is it an older version that never got restarted?
+                replace_older_copy()
+            time.sleep(10 if waited >= 20 else 2)
+            waited += 2
     if os.path.normcase(os.path.abspath(sys.prefix)) == os.path.normcase(os.path.abspath(VENV)):
         serve(background)
     else:
