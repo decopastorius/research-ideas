@@ -10,6 +10,20 @@
   {% endif %}
 </div>
 
+{% if blocked %}
+<section class="card danger">
+  <h2>macOS is blocking access to your project folders</h2>
+  <p>Research Tracker is running in the background, but macOS isn't letting it read
+    {% for b in blocked %}<code>{{ b }}</code>{{ ', ' if not loop.last }}{% endfor %}, so no projects can be shown.</p>
+  <ol class="small">
+    <li>Open <strong>System Settings › Privacy &amp; Security › Full Disk Access</strong>.</li>
+    <li>Click <strong>+</strong>, press <strong>⇧⌘G</strong>, paste the path below, press Return, then click <strong>Open</strong>.</li>
+    <li>Make sure its switch is on, then double-click <strong>Stop starting at login</strong> and <strong>Start at login</strong> again.</li>
+  </ol>
+  <p><code>{{ python_app }}</code></p>
+</section>
+{% endif %}
+
 {% if notes %}
 <a class="flash inbox-banner" href="{{ url_for('views.inbox_page') }}">
   <strong>{{ notes|length }} note{{ 's' if notes|length != 1 }} from your phone</strong> waiting in the inbox. File them →

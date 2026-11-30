@@ -149,6 +149,18 @@ class Store:
 
     # ---- projects
 
+    def blocked_roots(self):
+        """Project folders that exist but this program isn't allowed to read (macOS privacy settings)."""
+        out = []
+        for root in self.roots:
+            try:
+                os.listdir(root)
+            except PermissionError:
+                out.append(root)
+            except OSError:
+                pass
+        return out
+
     def projects(self):
         found = {}
         for root in self.roots:

@@ -501,7 +501,9 @@ export class Repo {
     if (!this.roots.length) return false;
     const since = sinceDate();
     const items = [];
-    for (const p of await this.projects()) {
+    const projects = await this.projects();
+    if (!projects.length) return false; // can't see any projects: never replace the calendar with an empty one
+    for (const p of projects) {
       for (const t of await this.items(p, "timeline")) {
         if (!t.auto && t.kind === "work" && t.date >= since) items.push([t, p.title]);
       }

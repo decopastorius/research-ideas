@@ -142,6 +142,13 @@ def import_email_now(key):
     return redirect(url_for("views.project", key=key) + "#discussions")
 
 
+def python_identity():
+    """The program macOS needs to be given access to (Full Disk Access), for the help message."""
+    import sys
+    app = os.path.join(sys.base_prefix, "Resources", "Python.app")
+    return app if os.path.isdir(app) else os.path.realpath(sys.executable)
+
+
 # --------------------------------------------------------------------------- time entries to Outlook
 
 @bp.route("/outlook/time.ics", methods=("POST",))
@@ -258,6 +265,7 @@ def dashboard():
         "dashboard.html", pipeline=pipeline, statuses=PROJECT_STATUSES, projects=projects,
         deadlines=deadlines, actions=actions[:25], recent=recent[:10], today=today(),
         tag=tag, all_tags=all_tags, notes=notes, candidates=len(store.candidate_folders()),
+        blocked=store.blocked_roots(), python_app=python_identity(),
         new_time=len(timecal.new_batch(store)[1]), feed_path=os.path.join(store.roots[0], timecal.FEED),
         unlogged=[{"project": p, "session": s, "times": file_activity.suggested_times(s), "text": file_activity.describe(s)}
                   for p in projects if p["writable"] for s in file_activity.unlogged(store, p)],

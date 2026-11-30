@@ -788,3 +788,27 @@ def test_unlogged_work_prompt_and_evidence_on_desktop(env):
     doc = Document(str(root / key / "SR&ED" / "2026" / "273 Project records 2026.docx"))
     text = "\n".join(cl.text for t in doc.tables for r in t.rows for cl in r.cells)
     assert "Evidence: 09:05 code/a.R; 09:40 commit abc123: Fit model" in text
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores file permissions")
+def test_blocked_folder_is_explained_and_calendar_untouched(env):
+    c, root = env
+    key = c.new_project("P")
+    c.post(f"/p/{key}/log", {"text": "Work", "date": "2026-11-10", "hours": "1"})
+    feed = root / "_Time tracking.ics"
+    before = feed.read_text()
+    os.chmod(root, 0o000)
+    try:
+        page = c.text("/")
+        assert "macOS is blocking access" in page
+    finally:
+        os.chmod(root, 0o755)
+    assert feed.read_text() == before
+
+
+def test_calendar_never_replaced_with_empty_when_no_projects_visible(tmp_path):
+    from research_tracker import timecal
+    from research_tracker.store import Store
+    (tmp_path / "_Time tracking.ics").write_text("existing")
+    assert timecal.write_feed(Store([str(tmp_path)])) is None
+    assert (tmp_path / "_Time tracking.ics").read_text() == "existing"

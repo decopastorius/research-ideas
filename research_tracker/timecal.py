@@ -99,6 +99,8 @@ def write_feed(store, today=None):
     """Keep the subscription file up to date. Returns its path (or None without project folders)."""
     if not store.roots:
         return None
+    if not store.projects():
+        return None  # can't see any projects (e.g. folder not readable): never replace the calendar with an empty one
     path = os.path.join(store.roots[0], FEED)
     text = calendar(entries(store, today))
     try:
