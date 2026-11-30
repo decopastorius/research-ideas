@@ -31,8 +31,8 @@ Markdown summary.
 
 1. **Install Python 3** if you don't have it, from <https://www.python.org/downloads/>.
    On Windows, tick *"Add python.exe to PATH"* during installation.
-2. **Put this folder somewhere convenient.** Inside Dropbox is fine, and it
-   means the app is available on all your computers.
+2. **Put this folder in your home folder** (Finder: Go › Home), not in Documents, Desktop,
+   Downloads or Dropbox: macOS doesn't let programs started at login read those folders.
 3. **Double-click the launcher:**
    - macOS: `Start Research Tracker.command`. The first time, macOS may refuse
      because the file isn't from the App Store. If so, right-click it, choose

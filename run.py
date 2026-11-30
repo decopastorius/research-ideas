@@ -73,10 +73,27 @@ def serve(background=False):
     app.run(host="127.0.0.1", port=PORT)
 
 
+PROTECTED = ("Documents", "Desktop", "Downloads", "Library/CloudStorage", "Library/Mobile Documents", "Dropbox")
+
+
+def protected_location():
+    """macOS doesn't let programs started at login read these folders, so the app can't live there."""
+    home = os.path.expanduser("~")
+    for name in PROTECTED:
+        base = os.path.join(home, name)
+        if HERE == base or HERE.startswith(base + os.sep):
+            return name
+    return None
+
+
 def install_login():
     """Start Research Tracker in the background whenever you log in to this Mac."""
     if sys.platform != "darwin":
         sys.exit("Starting at login is set up for macOS only.")
+    where = protected_location()
+    if where:
+        sys.exit(f"The Research Tracker folder is inside {where}, which macOS doesn't let programs started at login read.\n"
+                 "Move the Research Tracker folder to your home folder (Finder: Go > Home), then run this again from there.")
     ensure_venv()
     os.makedirs(os.path.dirname(AGENT), exist_ok=True)
     with open(AGENT, "wb") as f:
