@@ -303,6 +303,14 @@ it runs. **Stop** asks for the activity if you haven't chosen one. The confirmat
 **Edit** link, and **Time today** on the home screen lists today's entries; tap one to correct
 it. Corrections are recorded in the entry's history.
 
+**One timer, everywhere.** The running timer is shared through Dropbox (`_Running timer.json`):
+start it on the phone and stop it on the Mac, or the other way round. On the Mac, use **Start timer**
+on the dashboard; a timer bar on every page shows what's running, with **Stop**.
+
+**Menu bar icon (Mac).** While Research Tracker runs in the background, a ⏱ in the menu bar shows the
+running time and activity. Its menu opens the timer, stops it (asking for the activity if needed),
+starts a new one, opens the app, or checks for updates.
+
 **File activity (Mac app).** While the desktop app runs, it records about once a minute
 every file you save inside each project's folders, and every commit in git repositories
 inside them. It records names, times and commit messages only. Then:

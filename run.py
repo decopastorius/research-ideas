@@ -60,6 +60,10 @@ def serve(background=False):
     from research_tracker import settings as settings_mod
     from research_tracker.store import Store
 
+    try:
+        ensure_venv()  # an update may need new packages (e.g. the menu bar icon)
+    except Exception:
+        pass
     app = create_app()
 
     def current_store():
@@ -74,6 +78,18 @@ def serve(background=False):
     else:
         threading.Timer(1.0, webbrowser.open, [URL]).start()
         print(f"Research Tracker is running at {URL}\nLeave this window open while you use it; close it to stop.")
+    if background and sys.platform == "darwin":
+        try:
+            from research_tracker import menubar
+            import rumps  # noqa: F401  (installed on macOS)
+        except Exception:
+            menubar = None
+        if menubar:
+            # The menu bar needs the main thread, so the web app runs alongside it.
+            threading.Thread(target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
+                             name="web", daemon=True).start()
+            menubar.run(current_store, URL)
+            return
     app.run(host="127.0.0.1", port=PORT)
 
 

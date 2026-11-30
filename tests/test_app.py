@@ -850,3 +850,15 @@ def test_timer_started_on_phone_shows_on_desktop(env):
     s = Store([str(root)])
     e = next(t for t in s.items(s.project(key), "timeline") if t["source"] == "timer")
     assert 1.2 <= e["hours"] <= 1.3 and e["text"] == "Phone session"
+
+
+def test_menu_bar_text():
+    from research_tracker.menubar import menu_state
+    assert menu_state(None) == ("⏱", "No timer running", False)
+    started = (_dt(2026, 11, 30, 9, 0)).astimezone().astimezone(__import__("datetime").timezone.utc)
+    state = {"key": "p", "title": "Statins", "activity": "Statistical/Mathematical Modeling", "note": "Cox model",
+             "started": started.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+    title, status, on = menu_state(state, now=_dt(2026, 11, 30, 10, 23))
+    assert title == "⏱ 1:23 · Statistical/Mathemati…" and status == "Statins: Cox model" and on
+    assert menu_state({**state, "activity": ""}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05 · choose activity"
+    assert menu_state({**state, "activity": "Non-SR&ED"}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05 · Not SR&ED"
