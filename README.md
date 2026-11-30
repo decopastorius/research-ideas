@@ -381,7 +381,8 @@ on the dashboard; a timer bar on every page shows what's running, with **Stop**.
 running time and activity. Its menu opens the timer, stops it (asking for the activity if needed),
 starts a new one, opens the app, or checks for updates.
 
-**File activity (Mac app).** While the desktop app runs, it records about once a minute
+**File activity (Mac app).** While the desktop app runs, it checks current projects every 15
+minutes (published and parked ones every 3 hours) and records
 every file you save inside each project's folders, and every commit in git repositories
 inside them (including the code repository `04_code` links to). Opening a Word, Excel or
 PowerPoint document counts too, even without saving: Office keeps a hidden `~$` file next to it

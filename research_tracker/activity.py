@@ -1,6 +1,7 @@
 """Record file activity in project folders, so time entries can be backed by evidence.
 
-The desktop app checks each project folder about once a minute while it runs:
+The desktop app checks each current project folder every 15 minutes while it runs (published and
+parked ones every 3 hours):
 
 * every file you save (documents, code, data notes...) is recorded with its save time;
 * opening a Word, Excel or PowerPoint document is recorded too (from the "~$" lock file Office
@@ -34,6 +35,9 @@ GAP_MINUTES = 60          # saves further apart than this start a new session
 TOLERANCE_MINUTES = 15    # how far outside a time entry a save still counts as part of it
 PROMPT_AFTER_MINUTES = 30  # don't ask about a session until it has been quiet this long
 SESSION_DAYS = 60
+CURRENT_EVERY = 15 * 60    # how often current projects are checked (saves in between keep only their last time)
+OLD_EVERY = 3 * 3600       # published or parked projects
+OLD_STAGES = ("published", "parked")
 BACKFILL_FILE_DAYS = 7     # files that appear (first look, copied in) count only if saved this recently
 BACKFILL_COMMIT_DAYS = 60
 
@@ -217,6 +221,7 @@ class Watcher:
                 self.state = json.load(f)
         except (OSError, ValueError):
             self.state = {}
+        self.last_scan = {}  # project path -> when it was last checked (this run)
 
     def save(self):
         os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
@@ -260,15 +265,24 @@ class Watcher:
         write_sessions(proj)
         return len(events)
 
-    def scan_all(self, store):
-        n = 0
+    def scan_all(self, store, now=None):
+        """Scan the projects that are due: current ones every 15 minutes, old ones every 3 hours."""
+        now = now or time.time()
+        n, scanned = 0, False
         for proj in store.projects():
-            if proj["writable"]:
-                try:
-                    n += self.scan_project(proj)
-                except OSError:
-                    continue
-        self.save()
+            if not proj["writable"]:
+                continue
+            every = OLD_EVERY if proj["status"] in OLD_STAGES else CURRENT_EVERY
+            if now - self.last_scan.get(proj["path"], 0) < every:
+                continue
+            self.last_scan[proj["path"]] = now
+            try:
+                n += self.scan_project(proj)
+            except OSError:
+                continue
+            scanned = True
+        if scanned:
+            self.save()
         return n
 
 
@@ -427,7 +441,7 @@ def unlogged(store, proj, now=None):
 # --------------------------------------------------------------------------- background thread
 
 def start_background(get_store, state_path, interval=60):
-    """Scan all projects every `interval` seconds in a daemon thread."""
+    """Every `interval` seconds, scan the projects that are due (see Watcher.scan_all), in a daemon thread."""
     watcher = Watcher(state_path)
 
     def loop():

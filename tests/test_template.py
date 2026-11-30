@@ -101,3 +101,18 @@ def test_sred_documents_go_in_your_sred_folder(tmp_path):
     assert sred.folder(proj) == os.path.join("07_SRED_documentation", "Research Tracker")
     (root / "a" / "SR&ED").mkdir()  # documents already written there stay there
     assert sred.folder(proj) == "SR&ED"
+
+
+def test_old_projects_checked_less_often(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    store = Store([str(root)], "Me")
+    cur = store.create_project("Current", "", "active", "")
+    old = store.create_project("Old", "", "published", "")
+    w = activity.Watcher(str(tmp_path / "s.json"))
+    seen = []
+    w.scan_project = lambda proj, now=None: seen.append(proj["key"]) or 0
+    t = 1_000_000
+    for minute in range(0, 181):  # three hours, checked each minute
+        w.scan_all(store, now=t + minute * 60)
+    assert seen.count(cur) == 13 and seen.count(old) == 2  # every 15 minutes; every 3 hours
