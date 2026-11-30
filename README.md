@@ -308,12 +308,15 @@ Re-exporting the same folder later is fine: emails already recorded are recognis
 Exports that changed in the last two minutes are left until Outlook has finished writing them.
 
 ### Log an email as time (legacy Outlook for Mac)
-1. In Outlook, create a mail folder in your work account (e.g. right-click Inbox › New Folder) called
-   `Research Tracker`.
-2. In Research Tracker **Settings**, enter that name under **Outlook mail folder for logging emails**.
-3. Within a few minutes the app adds a subfolder for each current project (stages seed to submitted).
+1. Pick a mail folder in your work account to hold the logging folders: an existing one such as
+   `Inbox/1 Projects`, or a new one.
+2. In Research Tracker **Settings**, enter its name or path under **Outlook mail folder for logging
+   emails**.
+3. Within a few minutes the app adds a subfolder **Log time - <project>** in it for each current
+   project (stages seed to submitted). It reads only these; your own folders there, even ones named
+   like a project, are never read.
 
-Move or drag an email into a project's subfolder, from the Mac, the web or your phone. While Outlook
+Move or drag an email into a project's **Log time** folder, from the Mac, the web or your phone. While Outlook
 is open on the Mac, within about 5 minutes the app:
 - adds a **15-minute time entry** ending when it picked the email up (one per conversation, if you
   file several emails of a thread together), titled "Email: subject", with the people involved and
@@ -382,6 +385,12 @@ every file you save inside each project's folders, and every commit in git repos
 inside them (including the code repository `04_code` links to). Opening a Word, Excel or
 PowerPoint document counts too, even without saving: Office keeps a hidden `~$` file next to it
 while it's open. (Other programs, such as PDF readers, leave no trace when they only open a file.)
+**Reading** counts too: once a minute, if a PDF from a project folder is in front of you in
+Preview, Acrobat, Skim or PDF Expert (or a Word document in Word) and you've used the keyboard or
+mouse in the last 5 minutes, that's recorded as reading it, so an hour with a paper becomes an
+hour-long session ("Read <file>"). Keep papers in the project's folder (e.g. `02_literature`) for
+this; PDFs elsewhere can't be matched to a project. The first time, macOS asks whether Terminal may
+control Preview (or your reader): **Allow**.
 It records names, times and commit messages only. Then:
 - each time entry shows the files and commits made during it (15 minutes' slack either side),
   and the SR&ED time sheet and project records list them as evidence;

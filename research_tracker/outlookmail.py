@@ -1,7 +1,8 @@
 """Log emails you file in Outlook as time entries (legacy Outlook for Mac).
 
-Create a mail folder in Outlook (e.g. "Research Tracker"). The Mac app adds a subfolder in it for
-each current project. Move or drag an email into a project's subfolder, on any device, and while
+Choose a mail folder in Outlook (e.g. "Research Tracker", or a path such as "Inbox/1 Projects").
+The Mac app adds a subfolder "Log time - <project>" in it for each current project, and reads only
+those: your own folders there, even one named like a project, are never read. Move or drag an email into a project's subfolder, on any device, and while
 Outlook is open on the Mac the app:
 
 * adds a time entry for it (15 minutes by default, ending when it was picked up), for you to
@@ -54,15 +55,38 @@ on topFolder(wanted)
 		return my findFolder(mail folders, wanted, 3)
 	end tell
 end topFolder
+
+-- "Inbox/1 Projects": find the first part anywhere, then go down by name.
+on resolvePath(thePath)
+	set AppleScript's text item delimiters to "/"
+	set parts to text items of thePath
+	set AppleScript's text item delimiters to ""
+	set cur to my topFolder(item 1 of parts)
+	if cur is missing value then return missing value
+	tell application "Microsoft Outlook"
+		repeat with i from 2 to count of parts
+			set found to missing value
+			repeat with f in mail folders of cur
+				if name of f is (item i of parts) then
+					set found to f
+					exit repeat
+				end if
+			end repeat
+			if found is missing value then return missing value
+			set cur to found
+		end repeat
+	end tell
+	return cur
+end resolvePath
 '''
 
-# argv: folder name, then project folder names to create if missing.
+# argv: folder name or path ("Inbox/1 Projects"), then project folder names to create if missing.
 # Returns, per subfolder: name US id US id ... RS
 LIST_SCRIPT = _FIND + r'''
 on run argv
 	set RS to character id 30
 	set US to character id 31
-	set top to my topFolder(item 1 of argv)
+	set top to my resolvePath(item 1 of argv)
 	if top is missing value then return "NOFOLDER"
 	tell application "Microsoft Outlook"
 		set existing to name of every mail folder of top
@@ -152,9 +176,13 @@ def _osascript(script, argv):
     return r.stdout.rstrip("\n")
 
 
+PREFIX = "Log time - "  # only subfolders named like this (made by the app) are ever read
+
+
 def folder_name(proj):
-    """Outlook folder name for a project (Outlook doesn't allow some characters in folder names)."""
-    return re.sub(r"[/\\:]+", "-", proj["title"]).strip()[:80] or proj["key"]
+    """Outlook folder name for a project. The prefix keeps it apart from your own folders, even one
+    with the project's name (Outlook doesn't allow some characters in folder names)."""
+    return PREFIX + (re.sub(r"[/\\:]+", "-", proj["title"]).strip()[:80] or proj["key"])
 
 
 def parse_list(out):
@@ -261,7 +289,9 @@ def scan(store, folder, state_path=STATE, run=None, now=None, minutes=DEFAULT_MI
                                    "or correct the name in Settings.")
             listing = parse_list(out)
             done = set(state["done"])
-            wanted = {oid: name for name, ids in listing.items() if name in projects for oid in ids if oid not in done}
+            # Only the app's own subfolders ("Log time - <project>"); your other folders are never read.
+            wanted = {oid: name for name, ids in listing.items() if name.startswith(PREFIX) and name in projects
+                      for oid in ids if oid not in done}
             details = parse_details(run(DETAIL_SCRIPT, list(wanted))) if wanted else {}
             per_project = {}
             for oid, msg in details.items():

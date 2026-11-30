@@ -35,7 +35,7 @@ def test_filed_emails_become_time_entries(tmp_path):
     key = store.create_project("Ketamine safety", "", "active", "")
     store.create_project("Old study", "", "published", "")
     proj = store.project(key)
-    fake = FakeOutlook({"Ketamine safety": ["11", "12", "13"], "Unrelated": ["99"]}, {
+    fake = FakeOutlook({"Log time - Ketamine safety": ["11", "12", "13"], "Ketamine safety": ["98"], "Unrelated": ["99"]}, {
         "11": msg("2026-12-1 9:5:0", "Maria Silva <maria@x.org>", ["Me <me@sb.ca>"], "Liver labs in CLIF", "<a@x>"),
         "12": msg("2026-12-1 9:40:0", "Me <me@sb.ca>", ["Maria Silva <maria@x.org>"], "RE: Liver labs in CLIF", "<b@x>"),
         "13": msg("2026-12-1 10:0:0", "Joe <joe@x.org>", ["Me <me@sb.ca>"], "REB amendment", "<c@x>"),
@@ -58,7 +58,7 @@ def test_filed_emails_become_time_entries(tmp_path):
     r = outlookmail.scan(store, "Research Tracker", state, fake, now=datetime(2026, 12, 1, 12, 0))
     assert r["emails"] == 0 and len(fake.asked) == 1
     # A new reply filed later joins its conversation and gets its own entry.
-    fake.folders["Ketamine safety"].append("14")
+    fake.folders["Log time - Ketamine safety"].append("14")
     fake.messages["14"] = msg("2026-12-2 8:0:0", "Maria Silva <maria@x.org>", ["Me <me@sb.ca>"], "RE: Liver labs in CLIF", "<d@x>")
     r = outlookmail.scan(store, "Research Tracker", state, fake, now=datetime(2026, 12, 2, 8, 10))
     assert (r["emails"], r["entries"]) == (1, 1)
@@ -75,7 +75,7 @@ def test_project_folders_created_and_errors_reported(tmp_path):
     store.create_project("Parked one", "", "parked", "")
     fake = FakeOutlook({}, {})
     r = outlookmail.scan(store, "Research Tracker", str(tmp_path / "m.json"), fake)
-    assert fake.created == ["New idea- A-B"] and r["error"] == ""
+    assert fake.created == ["Log time - New idea- A-B"] and r["error"] == ""
     missing = lambda script, argv: "NOFOLDER"
     r = outlookmail.scan(store, "Research Tracker", str(tmp_path / "m.json"), missing)
     assert 'no mail folder called "Research Tracker"' in r["error"]
@@ -115,3 +115,31 @@ def test_opening_office_documents_counts_as_activity(tmp_path):
     assert w.scan_project(proj) == 0
     assert activity.office_document("~$Data.xlsx", ["Data.xlsx"]) == "Data.xlsx"
     assert activity.office_document("~$nknown.docx", ["Other.docx"]) is None
+
+
+def test_reading_pdfs_counts_as_activity(tmp_path):
+    from research_tracker import reading
+    root = tmp_path / "root"
+    root.mkdir()
+    store = Store([str(root)], "Me")
+    key = store.create_project("P")
+    proj = store.project(key)
+    lit = root / key / "02_literature"
+    lit.mkdir()
+    pdf = lit / "Ketamine for status SRMA.pdf"
+    pdf.write_text("%PDF")
+    elsewhere = tmp_path / "Downloads" / "other.pdf"
+    elsewhere.parent.mkdir()
+    elsewhere.write_text("%PDF")
+    r = reading.Reading()
+    t0 = datetime(2026, 12, 1, 9, 0).timestamp()
+    for minute in range(0, 41):  # 40 minutes with the paper in front
+        r.observe(store, str(pdf), t0 + minute * 60)
+    assert r.observe(store, str(elsewhere), t0) is None  # not in a project: nothing recorded
+    assert r.observe(store, "", t0) is None
+    events = activity.read_events(proj, "2000-01-01")
+    assert all(e["path"] == "02_literature/Ketamine for status SRMA.pdf" and e["read"] for e in events)
+    assert 9 <= len(events) <= 11  # a few minutes apart, not every minute
+    s = activity.build_sessions(events)
+    assert len(s) == 1 and s[0]["start"] == "2026-12-01T09:00:00" and s[0]["end"] >= "2026-12-01T09:36:00"
+    assert activity.describe(s[0]) == "Read Ketamine for status SRMA.pdf"

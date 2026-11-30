@@ -72,6 +72,9 @@ def serve(background=False):
         return Store(s["roots"], s["name"]) if s["roots"] else None
 
     activity.start_background(current_store, os.path.join(HOME, "activity-state.json"))
+    if sys.platform == "darwin":
+        from research_tracker import reading
+        reading.start_background(current_store)  # time spent reading PDFs in project folders
 
     def keep_feed_current():
         """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a

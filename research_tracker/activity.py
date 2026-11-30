@@ -3,6 +3,7 @@
 The desktop app checks each project folder about once a minute while it runs:
 
 * every file you save (documents, code, data notes...) is recorded with its save time;
+* reading a PDF (or a Word document) that's in front of you is recorded by reading.py;
 * opening a Word, Excel or PowerPoint document is recorded too (from the "~$" lock file Office
   keeps while it's open), even if you don't save it;
 * every commit in a git repository inside the project is recorded with its time and message.
@@ -336,6 +337,10 @@ def describe(session, n=4):
     names = [f["path"].rsplit("/", 1)[-1] for f in session["files"]]
     msgs = [c["msg"] for c in session["commits"]]
     parts = []
+    read = [x for x in names if x.lower().endswith(".pdf")]
+    names = [x for x in names if not x.lower().endswith(".pdf")]
+    if read:
+        parts.append("Read " + ", ".join(read[:n]) + (f" (+{len(read) - n} more)" if len(read) > n else ""))
     if names:
         parts.append("Worked on " + ", ".join(names[:n]) + (f" (+{len(names) - n} more)" if len(names) > n else ""))
     if msgs:

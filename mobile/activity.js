@@ -59,9 +59,11 @@ export function suggestedTimes(s) {
 }
 
 export function describe(s, n = 4) {
-  const names = s.files.map((f) => f.path.split("/").pop());
+  const all = s.files.map((f) => f.path.split("/").pop());
   const msgs = s.commits.map((c) => c.msg);
   const parts = [];
+  const read = all.filter((x) => /\.pdf$/i.test(x)), names = all.filter((x) => !/\.pdf$/i.test(x));
+  if (read.length) parts.push("Read " + read.slice(0, n).join(", ") + (read.length > n ? ` (+${read.length - n} more)` : ""));
   if (names.length) parts.push("Worked on " + names.slice(0, n).join(", ") + (names.length > n ? ` (+${names.length - n} more)` : ""));
   if (msgs.length) parts.push("commits: " + msgs.slice(0, 3).join("; "));
   return parts.join("; ") || "Work";
