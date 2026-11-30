@@ -264,23 +264,38 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   await page.locator(".activity-grid .chip", { hasText: "Study Design" }).click();
   await page.click("#sheet-ok");
   await page.locator("#timer .badge", { hasText: "Study Design" }).waitFor();
-  // Pretend it has been running for 90 minutes, then stop it.
-  await page.evaluate(() => {
-    const t = JSON.parse(localStorage.getItem("rt.timer"));
-    t.started = new Date(Date.now() - 90 * 60000).toISOString();
-    localStorage.setItem("rt.timer", JSON.stringify(t));
-  });
+  // The timer is shared through Dropbox; pretend it has been running for 90 minutes, then stop it.
+  const timerFile = "/Research Projects/_Running timer.json";
+  for (let i = 0; i < 40 && !(fs.existsSync(disk(timerFile)) && read(timerFile).includes("Protocol revisions")); i++) {
+    await page.waitForTimeout(250);
+  }
+  check(JSON.parse(read(timerFile)).note === "Protocol revisions", "the running timer is saved to Dropbox for other devices");
+  const shared = JSON.parse(read(timerFile));
+  shared.started = new Date(Date.now() - 90 * 60000).toISOString();
+  fs.writeFileSync(disk(timerFile), JSON.stringify(shared));
   await page.reload();
   await page.locator("#timer:not([hidden])", { hasText: "1h 30m" }).waitFor();
   check(true, "timer survives reopening the app and shows elapsed time");
   await shot("m-timer");
   await page.click("#timer-stop");
   await page.locator(".toast.show a", { hasText: "Edit" }).waitFor();
+  check(!fs.existsSync(disk(timerFile)), "stopping clears the shared timer");
   check(true, "after stopping, the confirmation links to the new entry");
   await page.goto(APP + "#/");
   await page.locator("#time-today", { hasText: "Protocol revisions" }).waitFor();
   await shot("m-home-time");
   check(true, "home screen lists today's time entries");
+
+  // A timer started on the computer shows on the phone and can be stopped here.
+  fs.writeFileSync(disk(timerFile), JSON.stringify({ key: "statin-use-and-dementia-risk", title: "Statin use and dementia risk",
+    activity: "Testing", note: "Desktop session", started: new Date(Date.now() - 20 * 60000).toISOString() }));
+  await page.reload();
+  await page.locator("#timer:not([hidden])", { hasText: "Desktop session" }).waitFor();
+  check(true, "a timer started on the computer shows on the phone");
+  await page.click("#timer-stop");
+  await page.locator(".toast.show a", { hasText: "Edit" }).waitFor();
+  check(!fs.existsSync(disk(timerFile)), "and can be stopped from the phone");
+  await page.goto(APP + "#/");
 
   // Start without choosing: Stop asks for the activity; choose Not SR&ED.
   await page.click("#track-start");

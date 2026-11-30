@@ -10,6 +10,21 @@
   {% endif %}
 </div>
 
+<section class="card track">
+  {% if running_timer %}
+  <p>Timer running for <strong>{{ running_timer['title'] }}</strong> ({{ timer_elapsed }}). <a href="{{ url_for('views.timer_page') }}">Change or stop it</a>.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('views.timer_page') }}" class="logform">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="start">
+    <select name="project" aria-label="Project to track time for">
+      {% for p in projects if p['writable'] %}<option value="{{ p['key'] }}">{{ p['title'] }}</option>{% endfor %}
+    </select>
+    <button class="btn primary">▶ Start timer</button>
+  </form>
+  {% endif %}
+</section>
+
 {% if blocked %}
 <section class="card danger">
   <h2>macOS is blocking access to your project folders</h2>

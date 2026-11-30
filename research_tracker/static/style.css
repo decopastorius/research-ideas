@@ -163,3 +163,8 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .session { border-top: 1px solid var(--line); padding: .6rem 0; }
 .session .logform { margin: .4rem 0 0; }
 .session input[name=text] { flex: 1; min-width: 220px; }
+.timerbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .5rem 16px;
+  background: var(--s-writing); border-bottom: 1px solid var(--line); }
+.timerbar a { color: var(--text); }
+.activities { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .8rem; margin: 0 0 .9rem; }
+.activities .check-label { margin: .25rem 0; font-weight: 400; }

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Timer · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  {% if state %}
+  <h1>{{ 'Which activity was this?' if stopping else 'Running timer' }}</h1>
+  <p class="muted">{{ state['title'] }} · {{ timer_elapsed }}. The same timer shows on your phone; you can stop it on either.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>What are you working on? <input name="note" value="{{ state['note'] }}" placeholder="e.g. Revise cohort definition" autofocus></label>
+    <fieldset class="activities">
+      <legend>SR&amp;ED activity</legend>
+      {% for a in activities %}
+      <label class="check-label"><input type="radio" name="activity" value="{{ a }}" {{ 'checked' if a == state['activity'] }}> {{ label(a) }}</label>
+      {% endfor %}
+      <label class="check-label"><input type="radio" name="activity" value="" {{ 'checked' if not state['activity'] }}> Decide later</label>
+    </fieldset>
+    <div class="actions-row">
+      {% if not stopping %}<button class="btn" name="action" value="save">Save</button>{% endif %}
+      <button class="btn primary" name="action" value="stop">Stop &amp; save</button>
+    </div>
+  </form>
+  {% else %}
+  <h1>Start a timer</h1>
+  {% if projects %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="start">
+    <label>Project
+      <select name="project">{% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if p['key'] == last }}>{{ p['title'] }}</option>{% endfor %}</select></label>
+    <label>What are you working on? <input name="note" placeholder="e.g. Revise cohort definition"></label>
+    <fieldset class="activities">
+      <legend>SR&amp;ED activity</legend>
+      {% for a in activities %}<label class="check-label"><input type="radio" name="activity" value="{{ a }}"> {{ label(a) }}</label>{% endfor %}
+      <label class="check-label"><input type="radio" name="activity" value="" checked> Decide later</label>
+    </fieldset>
+    <button class="btn primary">▶ Start</button>
+  </form>
+  {% else %}<p class="muted">No projects yet.</p>{% endif %}
+  {% endif %}
+</section>
+{% endblock %}

@@ -812,3 +812,41 @@ def test_calendar_never_replaced_with_empty_when_no_projects_visible(tmp_path):
     (tmp_path / "_Time tracking.ics").write_text("existing")
     assert timecal.write_feed(Store([str(tmp_path)])) is None
     assert (tmp_path / "_Time tracking.ics").read_text() == "existing"
+
+
+# --------------------------------------------------------------------------- shared timer
+
+def test_desktop_timer_start_change_stop(env):
+    c, root = env
+    key = c.new_project("Statins")
+    assert "Start timer" in c.text("/")
+    c.post("/timer", {"action": "start", "project": key, "note": "", "activity": ""})
+    state = json.loads((root / "_Running timer.json").read_text())
+    assert state["key"] == key and state["started"].endswith("Z")
+    page = c.text(f"/p/{key}")
+    assert "timerbar" in page and "Choose activity" in page  # bar on every page
+    r = c.post("/timer/stop")
+    assert "stop=1" in r.headers["Location"]  # asks for the activity first
+    assert (root / "_Running timer.json").exists()
+    r = c.post("/timer", {"action": "stop", "note": "Cohort definition", "activity": "Study Design"})
+    assert not (root / "_Running timer.json").exists()
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    e = next(t for t in s.items(s.project(key), "timeline") if t["source"] == "timer")
+    assert e["text"] == "Cohort definition" and e["activity"] == "Study Design" and e["start"]
+    assert "timerbar" not in c.text("/")
+
+
+def test_timer_started_on_phone_shows_on_desktop(env):
+    c, root = env
+    key = c.new_project("Statins")
+    started = (_dt.now() - _td(minutes=75)).astimezone().astimezone(__import__("datetime").timezone.utc)
+    (root / "_Running timer.json").write_text(json.dumps({"key": key, "title": "Statins", "activity": "Data Analysis",
+        "note": "Phone session", "started": started.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"}))
+    page = c.text("/")
+    assert "1h 15m" in page and "Phone session" in page and "Data Analysis" in page
+    c.post("/timer/stop")
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    e = next(t for t in s.items(s.project(key), "timeline") if t["source"] == "timer")
+    assert 1.2 <= e["hours"] <= 1.3 and e["text"] == "Phone session"

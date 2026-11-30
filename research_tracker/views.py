@@ -8,6 +8,7 @@ from flask import (
 
 from . import activity as file_activity
 from . import inbox, mailimport, ris, timecal
+from . import timer as running
 from . import settings as settings_mod
 from . import sred
 from .entities import (ENTITIES, MILESTONE_VALUES, NON_SRED, PROJECT_STATUSES, SECTION_ORDER, SECTION_SRED_LINES,
@@ -147,6 +148,67 @@ def python_identity():
     import sys
     app = os.path.join(sys.base_prefix, "Resources", "Python.app")
     return app if os.path.isdir(app) else os.path.realpath(sys.executable)
+
+
+# --------------------------------------------------------------------------- timer (shared with the phone)
+
+@bp.app_context_processor
+def inject_timer():
+    store = getattr(g, "store", None)
+    state = running.load(store) if store and store.roots else None
+    if not state:
+        return {"running_timer": None}
+    mins = running.elapsed_minutes(state)
+    return {"running_timer": state, "timer_elapsed": f"{mins // 60}h {mins % 60:02d}m"}
+
+
+def activity_label(a):
+    return "Not SR&ED" if a == NON_SRED else a
+
+
+@bp.route("/timer", methods=("GET", "POST"))
+def timer_page():
+    state = running.load(g.store)
+    if request.method == "POST":
+        action = request.form.get("action", "save")
+        act = request.form.get("activity", "")
+        act = act if act in ALL_ACTIVITIES else ""
+        note = request.form.get("note", "").strip()
+        if action == "start":
+            proj = get_project(request.form.get("project", ""), write=True)
+            try:
+                running.start(g.store, proj, act, note)
+            except ValueError as e:
+                flash(str(e))
+            return redirect(url_for("views.timer_page"))
+        if not state:
+            flash("No timer is running.")
+            return redirect(url_for("views.dashboard"))
+        running.change(g.store, activity=act, note=note)
+        if action == "stop":
+            done = running.stop(g.store)
+            if done:
+                proj, entry_id = done
+                flash(f"Logged in {proj['title']}.")
+                return redirect(url_for("views.edit_log", key=proj["key"], iid=entry_id))
+        return redirect(request.form.get("back") if (request.form.get("back") or "").startswith("/") else url_for("views.timer_page"))
+    projects = sorted((p for p in g.store.projects() if p["writable"]), key=lambda p: p["title"].lower())
+    return render_template("timer.html", state=state, projects=projects, activities=ALL_ACTIVITIES,
+                           label=activity_label, stopping=request.args.get("stop") == "1",
+                           last=request.args.get("project", ""))
+
+
+@bp.route("/timer/stop", methods=("POST",))
+def timer_stop():
+    state = running.load(g.store)
+    if state and not state.get("activity"):
+        return redirect(url_for("views.timer_page", stop="1"))  # ask for the activity first
+    done = running.stop(g.store)
+    if done:
+        proj, entry_id = done
+        flash(f"Logged in {proj['title']}.")
+        return redirect(url_for("views.edit_log", key=proj["key"], iid=entry_id))
+    return redirect(url_for("views.dashboard"))
 
 
 # --------------------------------------------------------------------------- updates

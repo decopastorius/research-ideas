@@ -479,6 +479,28 @@ export class Repo {
     if (ent) await this._delete(ent.path);
   }
 
+  // The running timer, shared with the desktop app: "_Running timer.json" in the first project folder.
+  _timerPath() { return `${this.roots[0]}/_Running timer.json`; }
+
+  async loadTimer() {
+    if (!this.roots.length) return null;
+    const lower = this._timerPath().toLowerCase();
+    if (!this.entries.has(lower)) return null;
+    const text = await this.read(lower);
+    try { const t = JSON.parse(text || "null"); return t && t.key && t.started ? t : null; } catch { return null; }
+  }
+
+  async saveTimer(state) {
+    const { shared: _s, ...clean } = state;
+    const lower = this._timerPath().toLowerCase();
+    await this._write(this.entries.get(lower)?.path || this._timerPath(), JSON.stringify(clean, null, 1), "overwrite");
+  }
+
+  async clearTimer() {
+    const ent = this.entries.get(this._timerPath().toLowerCase());
+    if (ent) await this._delete(ent.path);
+  }
+
   // Work sessions recorded by the desktop app (activity/sessions.json) and the ones you dismissed.
   async sessions(proj) {
     const lower = `${proj.dirLower}/activity/sessions.json`;

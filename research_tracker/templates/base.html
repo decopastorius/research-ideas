@@ -20,6 +20,18 @@
   </nav>
   {% endif %}
 </header>
+{% if running_timer %}
+<div class="timerbar">
+  <a href="{{ url_for('views.timer_page') }}">⏱ <strong>{{ timer_elapsed }}</strong> · {{ running_timer['title'] }}
+    {% if running_timer['note'] %}· {{ running_timer['note'] }}{% endif %}
+    {% if running_timer['activity'] %}<span class="badge">{{ 'Not SR&ED' if running_timer['activity'] == 'Non-SR&ED' else running_timer['activity'] }}</span>
+    {% else %}<span class="badge q">Choose activity</span>{% endif %}</a>
+  <form method="post" action="{{ url_for('views.timer_stop') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn small primary">Stop</button>
+  </form>
+</div>
+{% endif %}
 <main>
   {% for msg in get_flashed_messages() %}<div class="flash">{{ msg }}</div>{% endfor %}
   {% block content %}{% endblock %}

@@ -91,7 +91,37 @@ function setActiveTab(name) {
 
 const ACTIVITIES = [...SCHEMA.sred.activities, SCHEMA.sred.non_sred];
 const NON_SRED = SCHEMA.sred.non_sred;
-const LS_TIMER = "rt.timer";
+const LS_TIMER = "rt.timer"; // local cache of the shared running timer (_Running timer.json in Dropbox)
+const getTimer = () => lsGet(LS_TIMER, null);
+async function setTimer(state) {
+  lsSet(LS_TIMER, state);
+  renderTimer();
+  if (repo) await repo.saveTimer(state).catch(showError);
+}
+async function clearTimer() {
+  try { localStorage.removeItem(LS_TIMER); } catch { /* blocked */ }
+  renderTimer();
+  if (repo) await repo.clearTimer().catch(showError);
+}
+// Pick up a timer started, changed or stopped on another device.
+async function refreshTimer() {
+  if (!repo) return;
+  const shared = await repo.loadTimer().catch(() => undefined);
+  if (shared === undefined) return; // couldn't read: keep what we have
+  const local = getTimer();
+  if (!shared && local && !local.shared) {
+    // Started before timers were shared, or offline: share it now.
+    await repo.saveTimer(local).catch(() => {});
+    lsSet(LS_TIMER, { ...local, shared: true });
+    return;
+  }
+  const strip = (t) => { if (!t) return null; const { shared: _s, ...rest } = t; return rest; };
+  if (JSON.stringify(strip(shared)) !== JSON.stringify(strip(local))) {
+    if (shared) lsSet(LS_TIMER, { ...shared, shared: true });
+    else { try { localStorage.removeItem(LS_TIMER); } catch { /* blocked */ } }
+    renderTimer();
+  }
+}
 const LS_ACTIVITY = "rt.lastActivity";
 const hhmm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
@@ -142,7 +172,7 @@ function timerSheet({ note = "", activity = "", title = "What are you working on
 
 function renderTimer() {
   const bar = document.getElementById("timer");
-  const t = lsGet(LS_TIMER, null);
+  const t = getTimer();
   if (!t || !repo) { bar.hidden = true; return; }
   const mins = Math.max(0, Math.round((Date.now() - new Date(t.started).getTime()) / 60000));
   bar.hidden = false;
@@ -157,21 +187,22 @@ function renderTimer() {
 setInterval(renderTimer, 30000);
 
 async function editTimer() {
-  const t = lsGet(LS_TIMER, null);
+  const t = getTimer();
   if (!t) return;
   const r = await timerSheet({ note: t.note, activity: t.activity, title: "Running timer" });
   if (!r) return;
-  const now = lsGet(LS_TIMER, null);
+  const now = getTimer();
   if (!now) return;
-  lsSet(LS_TIMER, { ...now, note: r.note, activity: r.activity });
+  await setTimer({ ...now, note: r.note, activity: r.activity, shared: true });
   if (r.activity) lsSet(LS_ACTIVITY, r.activity);
   renderTimer();
 }
 
 // Start the clock at once, then ask what it's for (you can answer later).
 async function startTimer(proj, activity = "", note = "") {
-  if (lsGet(LS_TIMER, null)) return toast("A timer is already running. Stop it first.", { error: true });
-  lsSet(LS_TIMER, { key: proj.key, title: proj.title, activity, note, started: new Date().toISOString() });
+  await refreshTimer();
+  if (getTimer()) return toast("A timer is already running. Stop it first.", { error: true });
+  await setTimer({ key: proj.key, title: proj.title, activity, note, started: new Date().toISOString(), shared: true });
   lsSet(LS_LAST_PROJECT, proj.key);
   renderTimer();
   if (!activity) await editTimer();
@@ -179,8 +210,9 @@ async function startTimer(proj, activity = "", note = "") {
 }
 
 async function stopTimer() {
-  let t = lsGet(LS_TIMER, null);
-  if (!t) return;
+  await refreshTimer();
+  let t = getTimer();
+  if (!t) return toast("The timer was already stopped (on another device).");
   const ended = new Date();
   if (!t.activity) {
     const r = await timerSheet({ note: t.note, activity: "", title: "Which activity was this?", confirm: "Stop & save" });
@@ -190,7 +222,7 @@ async function stopTimer() {
   const started = new Date(t.started);
   const minutes = Math.max(1, Math.round((ended - started) / 60000));
   const proj = await repo.project(t.key);
-  if (!proj) { localStorage.removeItem(LS_TIMER); renderTimer(); return toast("That project no longer exists.", { error: true }); }
+  if (!proj) { await clearTimer(); return toast("That project no longer exists.", { error: true }); }
   const sameDay = todayIso(started) === todayIso(ended);
   try {
     const id = await repo.log(proj, t.note || `${t.activity || "Work"} (timer)`, "work", {
@@ -198,8 +230,7 @@ async function stopTimer() {
       start: hhmm(started), end: sameDay ? hhmm(ended) : "", source: "timer",
     });
     if (t.activity) lsSet(LS_ACTIVITY, t.activity);
-    localStorage.removeItem(LS_TIMER);
-    renderTimer();
+    await clearTimer();
     toast(`Logged ${Math.floor(minutes / 60)}h ${minutes % 60}m in ${short(proj.title, 30)}.`,
       { link: `#/p/${enc(proj.key)}/timeline/${enc(id)}`, linkText: "Edit", ms: 7000 });
     refreshTimeFeed();
@@ -389,6 +420,7 @@ function showSignInError(e, code = "") {
 async function route() {
   const { parts, q } = parseHash();
   renderTimer();
+  refreshTimer();
   if (parts[0] === "setup") return setupLink(q);
   if (!repo) return welcomeView();
   try {
@@ -405,7 +437,10 @@ async function route() {
     if (parts[0] === "p" && parts[2] === "edit") return await projectEditView(parts[1]);
     if (parts[0] === "p" && parts.length === 4) return await itemView(parts[1], parts[2], parts[3]);
     go("#/");
-  } catch (e) { showError(e); }
+  } catch (e) {
+    if (!repo) return welcomeView(); // signed out while this screen was loading
+    showError(e);
+  }
 }
 
 function setupLink(q) {
@@ -482,7 +517,7 @@ async function homeView() {
       <span class="muted small">(Dropbox says: ${h(repo.missingReason || "not found")})</span>
       <a class="btn primary" href="#/folders">Choose your project folders</a></div>` : "";
 
-  const running = lsGet(LS_TIMER, null);
+  const running = getTimer();
   view.innerHTML = `
   ${missing}
   <section class="card track">
