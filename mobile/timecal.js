@@ -19,7 +19,12 @@ function fold(line) {
   return out.join("\r\n ");
 }
 
-const stamp = (iso) => iso.replace(/[-:]/g, "").slice(0, 15);
+// Wall-clock time on this device -> UTC as calendars expect ("20261128T181521Z"); same as _utc in timecal.py.
+function utc(localIso) {
+  const t = new Date(localIso.slice(0, 19)); // no zone given: read as local time
+  return `${t.getUTCFullYear()}${pad(t.getUTCMonth() + 1)}${pad(t.getUTCDate())}T${pad(t.getUTCHours())}${
+    pad(t.getUTCMinutes())}${pad(t.getUTCSeconds())}Z`;
+}
 const fmtHours = (h) => h.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -41,11 +46,13 @@ export function eventLines(entry, projectTitle) {
   const activity = entry.activity || "Work";
   const summary = `${projectTitle}: ${activity}` + (hours ? ` (${fmtHours(hours)} h)` : "");
   const lines = ["BEGIN:VEVENT", `UID:${UID_PREFIX}${entry.id}@research-tracker`,
-    `DTSTAMP:${stamp(entry.created || entry.date + "T00:00:00")}`];
+    `DTSTAMP:${utc(entry.created || entry.date + "T00:00:00")}`];
   const { start, end } = entry;
   if (start) {
-    const endIso = !end && hours ? addMinutes(entry.date, start, Math.round(hours * 60)) : `${entry.date}T${end || start}:00`;
-    lines.push(`DTSTART:${stamp(`${entry.date}T${start}:00`)}`, `DTEND:${stamp(endIso)}`);
+    const startIso = `${entry.date}T${start}:00`;
+    let endIso = end ? `${entry.date}T${end}:00` : "";
+    if (endIso <= startIso) endIso = addMinutes(entry.date, start, Math.max(1, Math.round((hours || 0) * 60)));
+    lines.push(`DTSTART:${utc(startIso)}`, `DTEND:${utc(endIso)}`);
   } else {
     lines.push(`DTSTART;VALUE=DATE:${entry.date.replace(/-/g, "")}`, `DTEND;VALUE=DATE:${nextDay(entry.date)}`);
   }
@@ -68,7 +75,7 @@ export function calendar(items, name = "Research Tracker time") {
     return 0;
   });
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Research Tracker//Time entries//EN", "CALSCALE:GREGORIAN",
-    `X-WR-CALNAME:${esc(name)}`];
+    "METHOD:PUBLISH", `X-WR-CALNAME:${esc(name)}`, "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"];
   for (const [entry, title] of sorted) lines.push(...eventLines(entry, title));
   lines.push("END:VCALENDAR");
   return lines.map(fold).join("\r\n") + "\r\n";

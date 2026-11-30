@@ -72,6 +72,20 @@ def serve(background=False):
         return Store(s["roots"], s["name"]) if s["roots"] else None
 
     activity.start_background(current_store, os.path.join(HOME, "activity-state.json"))
+
+    def keep_feed_current():
+        """Rewrite the Outlook time calendar every few minutes (it only changes when entries change)."""
+        from research_tracker import timecal
+        while True:
+            try:
+                store = current_store()
+                if store:
+                    timecal.write_feed(store)
+            except Exception:
+                pass
+            time.sleep(300)
+
+    threading.Thread(target=keep_feed_current, name="time-calendar", daemon=True).start()
     if background:
         threading.Thread(target=keep_updated, name="updater", daemon=True).start()
         threading.Thread(target=close_starter_window, name="close-window", daemon=True).start()

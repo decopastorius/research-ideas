@@ -11,7 +11,7 @@ apart from real meetings.
 """
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from .store import write_atomic
 
@@ -39,9 +39,13 @@ def _fold(line):
     return "\r\n ".join(out)
 
 
-def _stamp(iso):
-    """2026-11-10T13:05:00 -> 20261110T130500"""
-    return iso.replace("-", "").replace(":", "")[:15]
+def _utc(local_iso):
+    """Wall-clock time on this computer ("2026-11-28T13:15:21") -> UTC as calendars expect ("20261128T181521Z").
+
+    Times without a zone are read by some calendars (Outlook) as UTC, which would shift them by hours,
+    and Outlook skips events whose DTSTAMP isn't in UTC."""
+    t = datetime.fromisoformat(local_iso[:19])
+    return t.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _fmt_hours(h):
@@ -58,14 +62,14 @@ def event_lines(entry, project_title):
     activity = entry.get("activity") or "Work"
     summary = f"{project_title}: {activity}" + (f" ({_fmt_hours(hours)} h)" if hours else "")
     lines = ["BEGIN:VEVENT", f"UID:{UID_PREFIX}{entry['id']}@research-tracker",
-             f"DTSTAMP:{_stamp(entry.get('created') or entry['date'] + 'T00:00:00')}"]
+             f"DTSTAMP:{_utc(entry.get('created') or entry['date'] + 'T00:00:00')}"]
     start, end = entry.get("start"), entry.get("end")
     if start:
-        if not end and hours:
-            end_iso = _add_minutes(entry["date"], start, round(hours * 60))
-        else:
-            end_iso = f"{entry['date']}T{end or start}:00"
-        lines += [f"DTSTART:{_stamp(entry['date'] + 'T' + start + ':00')}", f"DTEND:{_stamp(end_iso)}"]
+        start_iso = f"{entry['date']}T{start}:00"
+        end_iso = f"{entry['date']}T{end}:00" if end else ""
+        if end_iso <= start_iso:  # no end, or it rounds to the start: use the hours, at least a minute
+            end_iso = _add_minutes(entry["date"], start, max(1, round((hours or 0) * 60)))
+        lines += [f"DTSTART:{_utc(start_iso)}", f"DTEND:{_utc(end_iso)}"]
     else:
         d = date.fromisoformat(entry["date"])
         lines += [f"DTSTART;VALUE=DATE:{d:%Y%m%d}", f"DTEND;VALUE=DATE:{d + timedelta(days=1):%Y%m%d}"]
@@ -88,7 +92,9 @@ def entries(store, today=None):
 
 def calendar(items, name="Research Tracker time"):
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Research Tracker//Time entries//EN", "CALSCALE:GREGORIAN",
-             f"X-WR-CALNAME:{_esc(name)}"]
+             "METHOD:PUBLISH", f"X-WR-CALNAME:{_esc(name)}",
+             # Ask subscribers to re-read hourly (Outlook decides, but honours this as a hint).
+             "REFRESH-INTERVAL;VALUE=DURATION:PT1H", "X-PUBLISHED-TTL:PT1H"]
     for entry, title in sorted(items, key=lambda x: (x[0]["date"], x[0].get("start") or "", x[0]["id"])):
         lines += event_lines(entry, title)
     lines.append("END:VCALENDAR")

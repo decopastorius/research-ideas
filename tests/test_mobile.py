@@ -147,17 +147,33 @@ def test_time_calendar_identical_in_both_apps(tmp_path):
           "end": "", "hours": 1.5, "activity": "Statistical/Mathematical Modeling", "source": "manual",
           "text": "Late session crossing midnight"}, "P"),
     ]
-    py = timecal.calendar(list(reversed(entries)))
+    entries.append(({"id": "20261128-131521-de73", "created": "2026-11-28T13:15:21", "date": "2026-11-28", "start": "13:15",
+                     "end": "13:15", "hours": 0.02, "activity": "Study Design", "source": "timer", "text": "Study Design (timer)"},
+                    "ketamine safety and effectiveness"))
+    import time as _time
+    old_tz = os.environ.get("TZ")
+    os.environ["TZ"] = "America/Toronto"
+    _time.tzset()
+    try:
+        py = timecal.calendar(list(reversed(entries)))
+    finally:
+        if old_tz is None:
+            os.environ.pop("TZ")
+        else:
+            os.environ["TZ"] = old_tz
+        _time.tzset()
     script = tmp_path / "run.mjs"
     script.write_text(
         f"import {{ calendar }} from {_json.dumps('file://' + os.path.join(ROOT, 'mobile', 'timecal.js'))};\n"
         "let data = ''; process.stdin.on('data', (c) => data += c);\n"
         "process.stdin.on('end', () => process.stdout.write(calendar(JSON.parse(data))));\n")
     js = subprocess.run(["node", str(script)], input=_json.dumps([[e, t] for e, t in entries]).encode(),
-                        capture_output=True, check=True).stdout.decode("utf-8")  # bytes: keep \r\n as written
+                        capture_output=True, check=True, env={**os.environ, "TZ": "America/Toronto"}).stdout.decode("utf-8")  # bytes: keep \r\n as written
     assert js == py
     assert "DTSTART;VALUE=DATE:20261111\r\nDTEND;VALUE=DATE:20261112" in py
-    assert "DTSTART:20261112T233000\r\nDTEND:20261113T010000" in py  # start + hours past midnight
+    assert "DTSTART:20261113T043000Z\r\nDTEND:20261113T060000Z" in py  # 23:30 Toronto + 1.5 h, in UTC
+    assert "DTSTAMP:20261128T181521Z\r\nDTSTART:20261128T181500Z\r\nDTEND:20261128T181600Z" in py  # 1-minute timer
+    assert "METHOD:PUBLISH" in py and "X-PUBLISHED-TTL:PT1H" in py
     assert all(len(line.encode()) <= 75 for line in py.split("\r\n"))
     assert "SUMMARY:Statin use & dementia: Data Analysis (3.5 h)" in py
     assert r"Ran Cox model\; checked PH\, residuals" in py.replace("\r\n ", "")
