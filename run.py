@@ -49,7 +49,8 @@ def ensure_venv():
     print("Setting up Research Tracker (about a minute)…")
     if not os.path.exists(PY):
         subprocess.check_call([sys.executable, "-m", "venv", VENV])
-    subprocess.check_call([PY, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", req])
+    # --prefer-binary: use a ready-made package over building a newer one from source.
+    subprocess.check_call([PY, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--prefer-binary", "-r", req])
     with open(stamp, "w") as f:
         f.write(digest)
 
