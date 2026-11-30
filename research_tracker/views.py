@@ -7,7 +7,7 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import inbox, mailimport, outlook, ris, timecal
+from . import inbox, mailimport, outlook, ris, template, timecal
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -391,6 +391,10 @@ def dashboard():
             timecal.write_feed(store)
         except OSError:
             pass
+        try:
+            template.ensure(store)
+        except OSError:
+            pass
         write_if_changed(store.roots[0], DASHBOARD, render_template(
             "dashboard.md", pipeline=pipeline, statuses=PROJECT_STATUSES, deadlines=deadlines,
             actions=actions, notes=notes, today=today()))
@@ -439,6 +443,11 @@ def new_project():
             g.store.update_project(proj, **project_extra_values())
             proj = g.store.project(key)
             g.store.log(proj, f"Project created ({status})", "milestone")
+            try:
+                if template.ensure(g.store):
+                    template.apply(g.store, proj, g.settings.get("name", ""))
+            except OSError as e:
+                flash(f"The project was created, but the project template couldn't be copied: {e}")
             consume_note()
             refresh_overview(proj)
             return redirect(url_for("views.project", key=key))
@@ -459,7 +468,32 @@ def project(key):
         timeline=timeline[:12], statuses=PROJECT_STATUSES,
         today=today(), conflicts=g.store.conflicts(proj), activities=ALL_ACTIVITIES,
         sred_panel=sred_panel(proj, sections, timeline) if proj["sred"] else None,
+        template_missing=template.missing(g.store, proj) if proj["writable"] else [],
+        broken_links=broken_links(proj),
     )
+
+
+def broken_links(proj):
+    """Links at the top of the project whose folder doesn't exist yet (e.g. 04_code before the repo is made)."""
+    out = []
+    try:
+        for e in os.scandir(proj["path"]):
+            if e.is_symlink() and not os.path.exists(e.path):
+                out.append({"name": e.name, "target": os.readlink(e.path)})
+    except OSError:
+        pass
+    return out
+
+
+@bp.route("/p/<key>/template", methods=("POST",))
+def apply_template(key):
+    """Add the parts of the project template this project doesn't have (never overwrites)."""
+    proj = get_project(key, write=True)
+    template.ensure(g.store)
+    added = template.apply(g.store, proj, g.settings.get("name", ""))
+    flash(f"Added {len(added)} item{'s' if len(added) != 1 else ''} from the project template." if added
+          else "This project already has everything in the project template.")
+    return redirect(url_for("views.project", key=key))
 
 
 def sred_panel(proj, sections, timeline):
@@ -467,7 +501,7 @@ def sred_panel(proj, sections, timeline):
     counts = {k: len(v) for k, v in sections.items()}
     counts["timeline"] = len(timeline)
     work = sred.work_entries(timeline, year)
-    state = sred._state(os.path.join(proj["path"], sred.FOLDER))
+    state = sred._state(os.path.join(proj["path"], sred.folder(proj)))
     docs = sorted((v for v in state.values() if v["file"].startswith(f"{year}/")), key=lambda v: v["file"])
     lines = []
     for line, label in SRED_LINES.items():
@@ -475,6 +509,7 @@ def sred_panel(proj, sections, timeline):
                 for k, ls in SECTION_SRED_LINES.items() if line in ls and counts.get(k)]
         lines.append({"line": line, "label": label, "records": recs, "docs": [d for d in docs if d["line"] == line]})
     return {"year": year, "lines": lines, "hours": sum(e["hours"] or 0 for e in work),
+            "folder": os.path.join(sred.folder(proj), str(year)).replace(os.sep, "/"),
             "unclassified": sum(1 for e in work if not e["activity"]),
             "index": next((d for d in docs if d["line"] == "index"), None)}
 
@@ -575,15 +610,16 @@ def sred_generate(key):
     except ImportError:
         flash("Word/PDF support isn't installed. Restart the app with the launcher to install it.")
         return redirect(url_for("views.project", key=key) + "#sred")
-    flash(f"Updated {len(written)} document{'s' if len(written) != 1 else ''} in SR&ED/{year}." if written
-          else f"SR&ED/{year} documents are already up to date.")
+    where = os.path.join(sred.folder(proj), str(year)).replace(os.sep, "/")
+    flash(f"Updated {len(written)} document{'s' if len(written) != 1 else ''} in {where}." if written
+          else f"{where} documents are already up to date.")
     return redirect(url_for("views.project", key=key) + "#sred")
 
 
 @bp.route("/p/<key>/sred/doc")
 def sred_doc(key):
     proj = get_project(key)
-    base = os.path.realpath(os.path.join(proj["path"], sred.FOLDER))
+    base = os.path.realpath(os.path.join(proj["path"], sred.folder(proj)))
     path = os.path.realpath(os.path.join(base, request.args.get("f", "")))
     if not path.startswith(base + os.sep) or not path.endswith((".docx", ".pdf")) or not os.path.isfile(path):
         abort(404)

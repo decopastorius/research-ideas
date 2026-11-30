@@ -821,7 +821,7 @@ function sredPanel(proj, sections, timeline) {
   const unclassified = work.filter((t) => !t.activity).length;
   const counts = { ...Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v.length])), timeline: timeline.length };
   const docs = repo.sredDocs(proj, year);
-  const folder = `${proj.dir}/SR&ED/${year}`;
+  const folder = `${repo.sredDir(proj)}/${year}`;
   const rows = Object.entries(SCHEMA.sred.lines).map(([line, label]) => {
     const recs = Object.entries(SCHEMA.sred.section_lines).filter(([k, ls]) => ls.includes(line) && counts[k])
       .map(([k]) => `${k === "timeline" ? "Timeline entries" : E[k].plural}: ${counts[k]}`);

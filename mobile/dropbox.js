@@ -220,13 +220,17 @@ export class Dropbox {
   }
 
   // mode: "add" (fails if it exists) or {rev} to update only if unchanged since that revision.
-  upload(path, text, mode = "add") {
+  // clientModified: the file's own date (e.g. a template file's), instead of now.
+  upload(path, text, mode = "add", clientModified = null) {
     const m = mode === "add" ? "add" : mode === "overwrite" ? "overwrite" : { ".tag": "update", update: mode.rev };
-    return this._call(`${CONTENT}/files/upload`, {
-      arg: { path, mode: m, autorename: false, mute: true },
-      data: new TextEncoder().encode(text),
-    });
+    const arg = { path, mode: m, autorename: false, mute: true };
+    if (clientModified) arg.client_modified = clientModified;
+    return this._call(`${CONTENT}/files/upload`, { arg, data: new TextEncoder().encode(text) });
   }
+
+  createFolder(path) { return this._call(`${API}/files/create_folder_v2`, { json: { path, autorename: false } }); }
+
+  copy(from, to) { return this._call(`${API}/files/copy_v2`, { json: { from_path: from, to_path: to, autorename: false } }); }
 
   // Sub-folders directly inside `path` ("" is the top of the Dropbox).
   async listFolders(path) {

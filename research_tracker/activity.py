@@ -32,12 +32,13 @@ GAP_MINUTES = 60          # saves further apart than this start a new session
 TOLERANCE_MINUTES = 15    # how far outside a time entry a save still counts as part of it
 PROMPT_AFTER_MINUTES = 30  # don't ask about a session until it has been quiet this long
 SESSION_DAYS = 60
-BACKFILL_FILE_DAYS = 7     # on first look at a project, recent saves are recorded too
+BACKFILL_FILE_DAYS = 7     # files that appear (first look, copied in) count only if saved this recently
 BACKFILL_COMMIT_DAYS = 60
 
 APP_DIRS = set(ENTITIES) | {"timeline", "inbox", "sr&ed", FOLDER, "correspondence"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".rproj.user", "renv", ".venv", "venv", ".ipynb_checkpoints",
              ".pytest_cache", ".mypy_cache", ".idea", ".vscode"}
+GENERATED = "research tracker"  # where the app writes SR&ED documents inside your own SR&ED folder
 SKIP_FILES = {"project.md", "_overview.md", "sred-files.md", ".ds_store", "thumbs.db", "desktop.ini"}
 
 
@@ -59,7 +60,7 @@ def scan_files(path):
         keep = []
         for d in dirnames:
             low = d.lower()
-            if low.startswith(".") or low in SKIP_DIRS or (rel_dir == "." and low in APP_DIRS):
+            if low.startswith(".") or low in SKIP_DIRS or (rel_dir == "." and low in APP_DIRS) or low == GENERATED:
                 continue
             keep.append(d)
         dirnames[:] = keep
@@ -71,7 +72,40 @@ def scan_files(path):
                 out[os.path.normpath(os.path.join(rel_dir, n)).replace(os.sep, "/")] = os.path.getmtime(full)
             except OSError:
                 pass
+    for link in linked_repos(path):
+        # Code repository linked into the project (e.g. 04_code -> ~/Code/...): only the files git
+        # knows about or would add, so ignored outputs and data links are never looked at.
+        for rel in git_files(os.path.join(path, link)):
+            if _skip_file(os.path.basename(rel)):
+                continue
+            try:
+                out[f"{link}/{rel}"] = os.path.getmtime(os.path.join(path, link, rel))
+            except OSError:
+                pass
     return out
+
+
+def linked_repos(path):
+    """Links at the top of a project folder that point to a git repository (e.g. 04_code)."""
+    out = []
+    try:
+        entries = sorted(os.scandir(path), key=lambda e: e.name)
+    except OSError:
+        return out
+    for e in entries:
+        if e.is_symlink() and os.path.isdir(os.path.join(e.path, ".git")):
+            out.append(e.name)
+    return out
+
+
+def git_files(repo_path):
+    """Files in a repository that git tracks or would track (not ignored); [] if git isn't available."""
+    try:
+        r = subprocess.run(["git", "-C", repo_path, "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                           capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [p for p in r.stdout.split("\0") if p] if r.returncode == 0 else []
 
 
 def find_repos(path):
@@ -83,7 +117,7 @@ def find_repos(path):
         rel_dir = os.path.relpath(dirpath, path)
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in SKIP_DIRS
                        and not (rel_dir == "." and d.lower() in APP_DIRS)]
-    return repos
+    return repos + linked_repos(path)  # os.walk doesn't enter links
 
 
 def git_commits(repo_path, since_days):
@@ -164,15 +198,18 @@ class Watcher:
     def scan_project(self, proj, now=None):
         """Log new saves and commits in one project; returns the number of new events."""
         now = now or time.time()
+        from . import template
+        template.resolve_links(proj)  # links copied from the template on the phone
         st = self.state.setdefault(proj["path"], {})
-        first = "files" not in st
         files = scan_files(proj["path"])
         old = st.get("files", {})
         events = []
         cutoff = now - BACKFILL_FILE_DAYS * 86400
         for rel, mtime in files.items():
             prev = old.get(rel)
-            if (prev is None and not first) or (prev is not None and mtime > prev + 1) or (first and mtime >= cutoff):
+            # A file that appears with an old date was copied or linked in (a template file, a newly
+            # linked code folder), not worked on: only recent ones count.
+            if (prev is None and mtime >= cutoff) or (prev is not None and mtime > prev + 1):
                 if mtime <= now + 60:
                     events.append({"t": _iso(mtime), "kind": "file", "path": rel})
         st["files"] = files

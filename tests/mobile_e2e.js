@@ -24,7 +24,8 @@ const meta = (display, full) => {
   return st.isDirectory()
     ? { ".tag": "folder", name: path.basename(full), path_display: display, path_lower: display.toLowerCase() }
     : { ".tag": "file", name: path.basename(full), path_display: display, path_lower: display.toLowerCase(),
-        rev: rev(full), server_modified: st.mtime.toISOString().replace(/\.\d+Z$/, "Z"), size: st.size };
+        rev: rev(full), server_modified: st.mtime.toISOString().replace(/\.\d+Z$/, "Z"),
+        client_modified: st.mtime.toISOString().replace(/\.\d+Z$/, "Z"), size: st.size };
 };
 const err = (summary) => ({ status: 409, headers: { ...CORS, "content-type": "application/json" },
   body: JSON.stringify({ error_summary: summary, error: {} }) });
@@ -82,7 +83,22 @@ async function dropbox(route) {
     if (mode[".tag"] === "update" && (!exists || rev(f) !== mode.update)) return route.fulfill(err("path/conflict/file/"));
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, req.postDataBuffer());
+    if (arg.client_modified) { const t = new Date(arg.client_modified); fs.utimesSync(f, t, t); }
     return route.fulfill(ok(meta(arg.path, f)));
+  }
+  if (ep === "/2/files/create_folder_v2") {
+    const { path: p } = JSON.parse(req.postData());
+    if (fs.existsSync(disk(p))) return route.fulfill(err("path/conflict/folder/"));
+    fs.mkdirSync(disk(p), { recursive: true });
+    return route.fulfill(ok({ metadata: meta(p, disk(p)) }));
+  }
+  if (ep === "/2/files/copy_v2") {
+    const { from_path: from, to_path: to } = JSON.parse(req.postData());
+    if (!fs.existsSync(disk(from))) return route.fulfill(err("from_lookup/not_found/"));
+    if (fs.existsSync(disk(to))) return route.fulfill(err("to/conflict/file/"));
+    fs.mkdirSync(path.dirname(disk(to)), { recursive: true });
+    fs.cpSync(disk(from), disk(to), { recursive: true, preserveTimestamps: true });
+    return route.fulfill(ok({ metadata: meta(to, disk(to)) }));
   }
   if (ep === "/2/files/delete_v2") {
     const { path: p } = JSON.parse(req.postData());

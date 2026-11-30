@@ -10,10 +10,12 @@ from research_tracker.store import parse_doc, render_doc
 from research_tracker.entities import ENTITIES
 
 
-def make_app(tmp_path, name="Alice", roots=None):
+def make_app(tmp_path, name="Alice", roots=None, template=False):
     settings = tmp_path / f"settings-{name}.json"
     root = tmp_path / "Dropbox" / "Research Projects"
     root.mkdir(parents=True, exist_ok=True)
+    if not template:  # an empty project template: new projects start with nothing extra
+        (root / "_Project template").mkdir(exist_ok=True)
     settings.write_text(json.dumps({"name": name, "roots": roots or [str(root)]}))
     return create_app({"TESTING": True, "SETTINGS_PATH": str(settings)}), root
 

@@ -173,6 +173,36 @@ Dropbox/Research Projects/
     timeline/…
 ```
 
+### Project template (your folder structure)
+
+Every new project, made on the computer or the phone, starts with the folders and starter files
+in `_Project template`, inside your first project folder (e.g. `/Projetos/Current/_Project template`).
+The default follows the ketamine project's layout:
+
+```
+01_protocol/          study brief, protocol and SAP versions, decision_log.md
+02_literature/        PDFs and LITERATURE_INDEX.md
+03_synthetic_data/    synthetic development data only
+04_code               link to the code repository in ~/Code/<project folder name>
+05_sandbox/           dated explorations (synthetic data only)
+06_results/           aggregate results, one folder per run
+07_SRED_documentation/  T661 lines 270–277, records/ (lab notebook, minutes, progress reports),
+                        references/, and Research Tracker/ (the app's Word/PDF documents)
+08_admin/             ethics/, agreements/, funding/
+README.md, TODO.md, CLAUDE.md   layout and rules, open work, instructions for AI assistants
+```
+
+- **Change it** by editing `_Project template` in Dropbox: add, remove or rewrite anything. Text files
+  can use `{{title}}`, `{{key}}` (folder name), `{{date}}` and `{{name}}`. Its
+  `_About this template.md` explains the details. Empty the folder to start projects bare.
+- **Code stays out of Dropbox.** `04_code.link` holds `~/Code/{{key}}`; the desktop app turns it into
+  a link. Create the repository there yourself (for a CLIF project, the new-clif-project scaffold
+  with `--name <folder name>`; otherwise `git init`); the project page reminds you until it exists.
+  Commits and file saves in the linked repository count as file activity (only files git tracks or
+  would add, so ignored outputs and data are never looked at).
+- **Existing projects** are never changed on their own. A project's page shows **Add missing
+  template parts** when some are missing; it adds only what's missing and never overwrites.
+
 Every item is a small Markdown file that any text editor can open:
 
 ```markdown
@@ -236,7 +266,8 @@ Time sheets are produced from these entries, so there's nothing to type into a
 spreadsheet.
 
 **Documents.** The desktop app writes Word and PDF evidence into
-`<project>/SR&ED/<year>/`. It does this whenever you open its dashboard, or
+`<project>/SR&ED/<year>/` (in a project with its own SR&ED folder, such as `07_SRED_documentation`,
+in `07_SRED_documentation/Research Tracker/<year>/`). It does this whenever you open its dashboard, or
 when you click **Generate documents** on a project:
 
 | Line | Document |

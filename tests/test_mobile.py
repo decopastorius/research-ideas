@@ -75,6 +75,11 @@ def test_mobile_end_to_end(tmp_path):
     write(str(dbx / "Projetos" / "Current" / "Old cohort study" / "Papers" / "reading notes.md"), "My own notes")
     os.makedirs(dbx / "Projetos" / "Finished" / "Thesis chapter 2")
 
+    # The project template (made by the desktop app), with a file the phone must copy as is.
+    from research_tracker import template
+    template.ensure(store)
+    write(str(root / template.FOLDER / "08_admin" / "budget.xlsx"), "binary-ish")
+
     shots = os.environ.get("MOBILE_SCREENSHOTS") or str(tmp_path / "shots")
     os.makedirs(shots, exist_ok=True)
     r = subprocess.run(["node", os.path.join(ROOT, "tests", "mobile_e2e.js"), os.path.join(ROOT, "mobile"), str(dbx), shots],
@@ -101,6 +106,18 @@ def test_mobile_end_to_end(tmp_path):
     assert any(t["kind"] == "milestone" and "supported" in t["text"] for t in log)
     new = store.project("deprescribing-and-falls")
     assert new and new["summary"] == "Use long-term care data." and new["status"] == "seed"
+    # The phone copied the project template into the new project, with placeholders filled.
+    newdir = root / "deprescribing-and-falls"
+    readme = (newdir / "README.md").read_text()
+    assert readme.startswith("# Deprescribing and falls") and "{{" not in readme and "~/Code/deprescribing-and-falls" in readme
+    assert (newdir / "07_SRED_documentation" / "records" / "lab_notebook" / "_TEMPLATE.md").exists()
+    assert (newdir / "08_admin" / "ethics").is_dir() and (newdir / "08_admin" / "budget.xlsx").read_text() == "binary-ish"
+    assert not (newdir / template.ABOUT).exists() and not list(newdir.rglob(".keep"))
+    assert (newdir / "04_code.link").read_text().strip() == "~/Code/deprescribing-and-falls"
+    assert os.path.getmtime(newdir / "CLAUDE.md") < 1e9  # keeps the template's date: not shown as new work
+    assert template.missing(store, new) == []
+    assert template.resolve_links(new) == ["04_code"] and os.path.islink(newdir / "04_code")
+    assert not (newdir / "04_code.link").exists()
     assert not (root / "Inbox" / "Text file.txt").exists()
     assert (root / "Inbox" / "_How to add notes from your phone.txt").exists()
     # SR&ED fields and time entries written by the phone, read by the desktop code

@@ -1,6 +1,7 @@
 """SR&ED evidence documents (CRA form T661, lines 270-277) generated from a project's records.
 
-Documents are written to <project>/SR&ED/<year>/ as Word (.docx) and PDF:
+Documents are written to <project>/SR&ED/<year>/ (or, in a project with its own SR&ED folder such as
+07_SRED_documentation, to <that folder>/Research Tracker/<year>/) as Word (.docx) and PDF:
 
   270 Project plan (as of DATE)              snapshot; a new dated file whenever the plan changes
   271 Time sheet YEAR                        regenerated from time entries
@@ -26,7 +27,24 @@ FOLDER = "SR&ED"
 STATE = ".sred-state.json"
 TAGS_FILE = "sred-files.md"
 FREEZE_DAY = 10  # monthly reports can still change until this day of the following month
+GENERATED = "Research Tracker"  # inside your own SR&ED folder (e.g. 07_SRED_documentation), if the project has one
 MANAGED = set(ENTITIES) | {"timeline", "Inbox", FOLDER, "activity"}
+OWN_SRED_DIR = re.compile(r"^[\d_ .-]*sr&?ed(?![a-z])", re.I)
+
+
+def folder(proj):
+    """Where generated documents go, relative to the project: an existing SR&ED folder keeps being
+    used; otherwise a "Research Tracker" folder inside your own SR&ED folder; otherwise SR&ED."""
+    if os.path.isdir(os.path.join(proj["path"], FOLDER)):
+        return FOLDER
+    try:
+        names = sorted(os.listdir(proj["path"]))
+    except OSError:
+        return FOLDER
+    for n in names:
+        if n != FOLDER and OWN_SRED_DIR.match(n) and os.path.isdir(os.path.join(proj["path"], n)):
+            return os.path.join(n, GENERATED)
+    return FOLDER
 
 
 # --------------------------------------------------------------------------- document model
@@ -480,13 +498,17 @@ def project_files(proj):
         if rel_dir == ".":
             dirnames[:] = [d for d in dirnames if d not in MANAGED and not d.startswith(".")]
         else:
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != GENERATED]
         for n in filenames:
             if n.startswith((".", "~$")) or (rel_dir == "." and n in (PROJECT_FILE, TAGS_FILE, "_Overview.md")):
                 continue
             full = os.path.join(dirpath, n)
             rel = os.path.normpath(os.path.join(rel_dir, n)).replace(os.sep, "/")
-            out.append({"path": rel, "modified": datetime.fromtimestamp(os.path.getmtime(full)).strftime("%Y-%m-%d %H:%M")})
+            try:
+                mtime = os.path.getmtime(full)
+            except OSError:  # e.g. a link to a folder that doesn't exist yet (04_code before the repo is made)
+                continue
+            out.append({"path": rel, "modified": datetime.fromtimestamp(mtime).strftime("%Y-%m-%d %H:%M")})
     return sorted(out, key=lambda f: f["path"].lower())
 
 
@@ -508,7 +530,7 @@ def _save_state(folder, state):
 def _emit(proj, state, key, rel_noext, doc, written, frozen=False):
     """Write doc as .docx and .pdf unless identical content was already written (or it is frozen)."""
     h = doc.hash()
-    base = os.path.join(proj["path"], FOLDER)
+    base = os.path.join(proj["path"], folder(proj))
     prev = state.get(key)
     exists = prev and all(os.path.exists(os.path.join(base, prev["file"] + ext)) for ext in (".docx", ".pdf"))
     if exists and (prev["hash"] == h or frozen):
@@ -526,7 +548,7 @@ def generate(store, proj, year=None, today=None):
     """Write any new or changed evidence documents for `year`. Returns the files written."""
     today = today or date.today()
     year = int(year or today.year)
-    base = os.path.join(proj["path"], FOLDER)
+    base = os.path.join(proj["path"], folder(proj))
     state = _state(base)
     written = []
     refs = ref_names(store, proj)

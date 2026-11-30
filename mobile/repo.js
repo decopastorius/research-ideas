@@ -12,6 +12,16 @@ const PROJECT_FILE = "project.md";
 const MANAGED_DIRS = new Set([...SCHEMA.section_order, "timeline", SCHEMA.inbox.folder.toLowerCase(), "sr&ed", "correspondence", "activity"]);
 const INBOX = SCHEMA.inbox.folder.toLowerCase();
 const NOTE_EXT = /\.(txt|md)$/i;
+// Project template: same rules as research_tracker/template.py.
+export const TEMPLATE_DIR = "_Project template";
+// Same rule as sred.folder(): your own SR&ED folder, where the app keeps its documents in GENERATED_SRED.
+const OWN_SRED_DIR = /^[\d_ .-]*sr&?ed(?![a-z])/i;
+const GENERATED_SRED = "Research Tracker";
+const TEMPLATE_ABOUT = "_about this template.md";
+const TEMPLATE_SKIP = new Set([".keep", ".ds_store", "thumbs.db", "desktop.ini"]);
+const TEMPLATE_TEXT = /\.(md|txt|link)$/i; // .link: the desktop app turns it into a link
+export const fillTemplate = (text, values) =>
+  Object.entries(values).reduce((t, [k, v]) => t.split(`{{${k}}}`).join(v), text);
 
 export class ConflictError extends Error {}
 export class ReadOnlyError extends Error {}
@@ -162,6 +172,12 @@ export class Repo {
       if (inner.some((e) => e[".tag"] === "file" && e.name.toLowerCase() === PROJECT_FILE)) {
         for (const sub of inner.filter((e) => e[".tag"] === "folder" && MANAGED_DIRS.has(e.name.toLowerCase()))) {
           add(await this.dbx.listAll(sub.path_display));
+        }
+        // Generated SR&ED documents inside your own SR&ED folder (e.g. 07_SRED_documentation/Research Tracker)
+        for (const own of inner.filter((e) => e[".tag"] === "folder" && e.name.toLowerCase() !== "sr&ed" && OWN_SRED_DIR.test(e.name))) {
+          const gen = (await this.dbx.listEntries(own.path_display))
+            .find((e) => e[".tag"] === "folder" && e.name.toLowerCase() === GENERATED_SRED.toLowerCase());
+          if (gen) { add([gen]); add(await this.dbx.listAll(gen.path_display)); }
         }
       }
       this.onProgress(++done, folders.length);
@@ -343,7 +359,42 @@ export class Repo {
     await this._write(`${root}/${key}/${PROJECT_FILE}`, renderDoc(meta, SCHEMA.project_fields, { summary }), "add");
     const proj = await this.project(key);
     await this.log(proj, `Project created (${status})`, "milestone");
+    try {
+      await this.applyTemplate(`${root}/${key}`, { title, key, date: meta.created.slice(0, 10), name: this.user });
+    } catch (e) {
+      this.warnings.push(`The project template wasn't copied (${e.message || e}). The desktop app can add it: open the project there and choose Add missing template parts.`);
+    }
     return proj;
+  }
+
+  // Copy the project template (in the first project folder) into a new project. Text files get
+  // their placeholders filled; .link files are copied as they are and become links on the desktop.
+  async applyTemplate(dir, values) {
+    const tpl = `${this.roots[0]}/${TEMPLATE_DIR}`;
+    let entries;
+    try { entries = await this.dbx.listAll(tpl); } catch (e) {
+      if (e instanceof ApiError && e.status === 409) return 0; // no template
+      throw e;
+    }
+    const base = tpl.toLowerCase() + "/";
+    const items = entries.filter((e) => e.path_lower.startsWith(base))
+      .map((e) => ({ e, rel: e.path_display.slice(base.length) }))
+      .filter(({ rel }) => !rel.split("/").some((part) => part.startsWith(".") || TEMPLATE_SKIP.has(part.toLowerCase()))
+        && rel.toLowerCase() !== TEMPLATE_ABOUT)
+      .sort((a, b) => a.rel.split("/").length - b.rel.split("/").length || a.rel.localeCompare(b.rel));
+    let n = 0;
+    const ignoreExisting = async (fn) => {
+      try { await fn(); n++; } catch (err) { if (!(err instanceof ApiError && err.status === 409)) throw err; }
+    };
+    for (const { e, rel } of items) {
+      const dest = `${dir}/${rel}`;
+      if (e[".tag"] === "folder") await ignoreExisting(() => this.dbx.createFolder(dest));
+      else if (TEMPLATE_TEXT.test(e.name)) {
+        const text = fillTemplate(await this.dbx.download(e.path_display), values);
+        await ignoreExisting(() => this.dbx.upload(dest, text, "add", e.client_modified || null));
+      } else await ignoreExisting(() => this.dbx.copy(e.path_display, dest));
+    }
+    return n;
   }
 
   async updateProject(proj, changes) {
@@ -357,8 +408,19 @@ export class Repo {
   }
 
   // Generated SR&ED documents (written by the desktop app) for a year: [{name, path}]
+  // Folder (full Dropbox path) holding this project's generated SR&ED documents; same rule as sred.folder().
+  sredDir(proj) {
+    const own = `${proj.dirLower}/sr&ed`;
+    if (this.entries.get(own)?.folder) return this.entries.get(own).path;
+    const gen = "/" + GENERATED_SRED.toLowerCase();
+    const found = [...this.entries.entries()].filter(([l, e]) => e.folder && l.endsWith(gen)
+      && parent(parent(l)) === proj.dirLower && OWN_SRED_DIR.test(basename(parent(e.path))))
+      .sort(([a], [b]) => a.localeCompare(b))[0];
+    return found ? found[1].path : `${proj.dir}/SR&ED`;
+  }
+
   sredDocs(proj, year) {
-    const prefix = `${proj.dirLower}/sr&ed/${year}/`;
+    const prefix = `${this.sredDir(proj).toLowerCase()}/${year}/`;
     return [...this.entries.entries()]
       .filter(([l, e]) => l.startsWith(prefix) && !e.folder && l.endsWith(".pdf") && !l.slice(prefix.length).includes("/"))
       .map(([, e]) => ({ name: basename(e.path).replace(/\.pdf$/i, ""), path: e.path }))

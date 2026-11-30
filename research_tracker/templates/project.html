@@ -41,6 +41,18 @@
     {% for key in order %}<a href="#{{ key }}">{{ entities[key].plural }} <span class="muted">{{ sections[key]|length }}</span></a>{% endfor %}
     <a href="#recent">Timeline</a>
     <p class="muted small folder">Folder:<br><code>{{ project['path'] }}</code></p>
+    {% for l in broken_links %}
+    <p class="small"><code>{{ l.name }}</code> links to <code>{{ l.target }}</code>, which doesn't exist yet: create the
+      repository there (see TODO.md).</p>
+    {% endfor %}
+    {% if template_missing %}
+    <form method="post" action="{{ url_for('views.apply_template', key=project['key']) }}" class="small"
+          title="Adds only what's missing: {{ template_missing[:12]|join(', ') }}{{ '…' if template_missing|length > 12 }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <span class="muted">{{ template_missing|length }} part{{ 's' if template_missing|length != 1 }} of the project template missing.</span>
+      <button class="btn small">Add missing template parts</button>
+    </form>
+    {% endif %}
   </nav>
 
   <div class="sections">
@@ -120,7 +132,7 @@
     <div class="section-head">
       <div><h2>SR&amp;ED evidence {{ sred_panel.year }}</h2>
         <p class="muted small">{{ '%g'|format(sred_panel.hours) }} hours logged this year{% if sred_panel.unclassified %} · <span class="overdue">{{ sred_panel.unclassified }} without an SR&amp;ED activity</span>{% endif %}.
-          Documents are saved in <code>SR&amp;ED/{{ sred_panel.year }}</code> in this project's folder.</p></div>
+          Documents are saved in <code>{{ sred_panel.folder }}</code> in this project's folder.</p></div>
       <div class="toolbar">
         {% if can_edit %}
         <form method="post" action="{{ url_for('views.sred_generate', key=project['key']) }}" class="inline">
