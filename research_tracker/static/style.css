@@ -45,7 +45,7 @@ input, select, textarea { font: inherit; color: var(--text); background: var(--b
   border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; }
 textarea { width: 100%; resize: vertical; }
 label { display: block; margin-bottom: .9rem; font-weight: 500; }
-label > input:not([type=checkbox]), label > select, label > textarea { display: block; width: 100%; margin-top: .25rem; font-weight: 400; }
+label > input:not([type=checkbox]):not([type=radio]), label > select, label > textarea { display: block; width: 100%; margin-top: .25rem; font-weight: 400; }
 .check-label { display: flex; gap: .5rem; align-items: center; }
 .req { color: var(--danger); }
 
@@ -166,5 +166,12 @@ code { font-size: .85em; overflow-wrap: anywhere; }
 .timerbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .5rem 16px;
   background: var(--s-writing); border-bottom: 1px solid var(--line); }
 .timerbar a { color: var(--text); }
-.activities { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .8rem; margin: 0 0 .9rem; }
-.activities .check-label { margin: .25rem 0; font-weight: 400; }
+/* Activity choices as a grid of selectable buttons */
+.activities { border: 0; padding: 0; margin: 0 0 1rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+.activities legend { font-weight: 500; margin-bottom: .4rem; padding: 0; }
+.activities .check-label { margin: 0; font-weight: 400; display: inline-flex; align-items: center; gap: .4rem;
+  border: 1px solid var(--line); border-radius: 99px; padding: .35rem .8rem; cursor: pointer; background: var(--bg); }
+.activities .check-label input { position: absolute; opacity: 0; pointer-events: none; }
+.activities .check-label:has(input:checked) { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.activities .check-label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.activities .check-label.later { border-style: dashed; }

@@ -13,7 +13,7 @@
       {% for a in activities %}
       <label class="check-label"><input type="radio" name="activity" value="{{ a }}" {{ 'checked' if a == state['activity'] }}> {{ label(a) }}</label>
       {% endfor %}
-      <label class="check-label"><input type="radio" name="activity" value="" {{ 'checked' if not state['activity'] }}> Decide later</label>
+      <label class="check-label later"><input type="radio" name="activity" value="" {{ 'checked' if not state['activity'] }}> Decide later</label>
     </fieldset>
     <div class="actions-row">
       {% if not stopping %}<button class="btn" name="action" value="save">Save</button>{% endif %}
@@ -32,7 +32,7 @@
     <fieldset class="activities">
       <legend>SR&amp;ED activity</legend>
       {% for a in activities %}<label class="check-label"><input type="radio" name="activity" value="{{ a }}"> {{ label(a) }}</label>{% endfor %}
-      <label class="check-label"><input type="radio" name="activity" value="" checked> Decide later</label>
+      <label class="check-label later"><input type="radio" name="activity" value="" checked> Decide later</label>
     </fieldset>
     <button class="btn primary">▶ Start</button>
   </form>

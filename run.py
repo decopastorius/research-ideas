@@ -79,17 +79,28 @@ def serve(background=False):
         threading.Timer(1.0, webbrowser.open, [URL]).start()
         print(f"Research Tracker is running at {URL}\nLeave this window open while you use it; close it to stop.")
     if background and sys.platform == "darwin":
+        import traceback
         try:
             from research_tracker import menubar
             import rumps  # noqa: F401  (installed on macOS)
         except Exception:
+            print("Menu bar icon unavailable (couldn't load it):", flush=True)
+            traceback.print_exc()
             menubar = None
         if menubar:
             # The menu bar needs the main thread, so the web app runs alongside it.
-            threading.Thread(target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
-                             name="web", daemon=True).start()
-            menubar.run(current_store, URL)
-            return
+            web = threading.Thread(target=lambda: app.run(host="127.0.0.1", port=PORT, use_reloader=False),
+                                   name="web", daemon=True)
+            web.start()
+            try:
+                print("Starting the menu bar icon.", flush=True)
+                menubar.run(current_store, URL)
+                return  # Quit chosen from the menu
+            except Exception:
+                print("Menu bar icon stopped with an error; the app keeps running:", flush=True)
+                traceback.print_exc()
+                web.join()
+                return
     app.run(host="127.0.0.1", port=PORT)
 
 
