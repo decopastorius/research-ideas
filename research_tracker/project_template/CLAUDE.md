@@ -14,6 +14,9 @@ See [README.md](README.md) for the folder layout and [TODO.md](TODO.md) for open
      its justification;
   3. update `TODO.md` (remove closed items, keep the ordering by value per time spent).
   Keep failed attempts and rejected hypotheses. They are evidence of systematic investigation.
+- **Work log.** Research Tracker writes `07_SRED_documentation/records/lab_notebook/YYYY-MM-DD_work-log.md`:
+  the day's time entries with the files created, changed or opened and the commits made during each.
+  Use it for the times, files and commits in the lab-notebook entry; don't edit it (it's rewritten).
 - **Reading notes.** Research Tracker copies the investigator's PDF highlights and comments into
   `07_SRED_documentation/records/lab_notebook/YYYY-MM-DD_reading-notes.md`. Read the day's notes when
   writing the lab-notebook entry, and cite them (and the papers' IDs in `02_literature/LITERATURE_INDEX.md`)

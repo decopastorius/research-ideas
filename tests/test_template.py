@@ -111,7 +111,7 @@ def test_old_projects_checked_less_often(tmp_path):
     old = store.create_project("Old", "", "published", "")
     w = activity.Watcher(str(tmp_path / "s.json"))
     seen = []
-    w.scan_project = lambda proj, now=None: seen.append(proj["key"]) or 0
+    w.scan_project = lambda proj, **kw: seen.append(proj["key"]) or 0
     t = 1_000_000
     for minute in range(0, 181):  # three hours, checked each minute
         w.scan_all(store, now=t + minute * 60)

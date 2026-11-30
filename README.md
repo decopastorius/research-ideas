@@ -387,6 +387,15 @@ every file you save inside each project's folders, and every commit in git repos
 inside them (including the code repository `04_code` links to). Opening a Word, Excel or
 PowerPoint document counts too, even without saving: Office keeps a hidden `~$` file next to it
 while it's open. (Other programs, such as PDF readers, leave no trace when they only open a file.)
+**Daily work log.** For each day with time entries or file activity, the app keeps
+`07_SRED_documentation/records/lab_notebook/YYYY-MM-DD_work-log.md` (or `Reading notes/` in projects
+without that folder): each time entry with its times, activity, hours and description, and under it
+the files **created**, **changed** or **opened** and the commits made during it (with 15 minutes'
+slack either side), as links. Activity with no time entry is listed separately. It's rewritten when
+entries are added or corrected (for the last 7 days), so it always matches the time records; don't
+edit it, and write your own thoughts in your own lab-notebook entry. Together with the reading
+notes it gives the lab notebook (T661 line 273) a dated, contemporaneous record of what was done.
+
 **Reading notes from PDFs.** When you save a PDF in a project folder after highlighting or
 commenting (Preview, Acrobat and most readers save as you go or when you close it), the app copies
 the new highlights, with the highlighted text, and comments into that day's

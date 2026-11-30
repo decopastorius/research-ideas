@@ -55,7 +55,8 @@ def _iso(ts):
 def _skip_file(name):
     low = name.lower()
     return (low.startswith((".", "~$", ".~")) or low in SKIP_FILES or low.endswith((".tmp", ".swp", ".lock", "~"))
-            or "conflicted copy" in low)
+            or "conflicted copy" in low
+            or low.endswith(("_work-log.md", "_reading-notes.md")))  # written by the app into the lab notebook
 
 
 def scan_files(path):
@@ -227,13 +228,14 @@ class Watcher:
         os.makedirs(os.path.dirname(self.state_path), exist_ok=True)
         write_atomic(self.state_path, json.dumps(self.state))
 
-    def scan_project(self, proj, now=None):
+    def scan_project(self, proj, now=None, store=None):
         """Log new saves and commits in one project; returns the number of new events."""
         now = now or time.time()
         from . import template
         template.resolve_links(proj)  # links copied from the template on the phone
         st = self.state.setdefault(proj["path"], {})
         files = scan_files(proj["path"])
+        looked_before = "files" in st
         old = st.get("files", {})
         events = []
         cutoff = now - BACKFILL_FILE_DAYS * 86400
@@ -245,6 +247,8 @@ class Watcher:
                 if mtime <= now + 60:
                     if rel.startswith(OPEN):
                         events.append({"t": _iso(mtime), "kind": "file", "path": rel[len(OPEN):], "opened": True})
+                    elif prev is None and looked_before:  # not there at the last check: a new file
+                        events.append({"t": _iso(mtime), "kind": "file", "path": rel, "new": True})
                     else:
                         events.append({"t": _iso(mtime), "kind": "file", "path": rel})
         st["files"] = files
@@ -263,6 +267,9 @@ class Watcher:
                 if e["kind"] == "file" and not e.get("opened") and e["path"].lower().endswith(".pdf"):
                     pdfnotes.capture(proj, e["path"])
         write_sessions(proj)
+        if store is not None:
+            from . import worklog  # the day's work, with its files, into the lab notebook
+            worklog.write_recent(store, proj)
         return len(events)
 
     def scan_all(self, store, now=None):
@@ -277,7 +284,7 @@ class Watcher:
                 continue
             self.last_scan[proj["path"]] = now
             try:
-                n += self.scan_project(proj)
+                n += self.scan_project(proj, store=store)
             except OSError:
                 continue
             scanned = True
@@ -301,17 +308,32 @@ def build_sessions(events):
     out = []
     for s in sessions:
         evs = s["events"]
-        latest = {}
+        latest, flags = {}, {}
         for e in evs:  # one line per file: its last save in the session
             if e["kind"] == "file":
                 latest[e["path"]] = e["t"]
+                if e.get("new"):
+                    flags.setdefault(e["path"], set()).add("new")
+                if e.get("opened"):
+                    flags.setdefault(e["path"], set()).add("opened")
+                else:
+                    flags.setdefault(e["path"], set()).add("saved")
         out.append({
             "id": s["id"], "date": s["_start"].date().isoformat(),
             "start": s["_start"].isoformat(timespec="seconds"), "end": s["_end"].isoformat(timespec="seconds"),
-            "files": [{"path": p, "t": t} for p, t in sorted(latest.items(), key=lambda x: x[1])],
+            "files": [_file(p, t, flags.get(p, set())) for p, t in sorted(latest.items(), key=lambda x: x[1])],
             "commits": [{"t": e["t"], "repo": e["repo"], "hash": e["hash"], "msg": e["msg"]} for e in evs if e["kind"] == "commit"],
         })
     return out
+
+
+def _file(path, t, flags):
+    f = {"path": path, "t": t}
+    if "new" in flags:
+        f["new"] = True
+    elif "saved" not in flags:
+        f["opened"] = True  # opened (Office) but not saved
+    return f
 
 
 def write_sessions(proj, today=None):
@@ -407,9 +429,14 @@ def evidence_for(entry, sessions):
     for s in sessions:
         for f in s["files"]:
             if lo <= datetime.fromisoformat(f["t"]) <= hi:
-                files[f["path"]] = f["t"]
+                prev = files.get(f["path"])
+                files[f["path"]] = {**f, "new": f.get("new") or bool(prev and prev.get("new")),
+                                    "opened": f.get("opened") and (not prev or prev.get("opened"))}
         commits += [c for c in s["commits"] if lo <= datetime.fromisoformat(c["t"]) <= hi]
-    return {"files": [{"path": p, "t": t} for p, t in sorted(files.items(), key=lambda x: x[1])], "commits": commits}
+    out = []
+    for f in sorted(files.values(), key=lambda f: f["t"]):
+        out.append({k: v for k, v in f.items() if v or k in ("path", "t")})
+    return {"files": out, "commits": commits}
 
 
 def covered(session, entries):
