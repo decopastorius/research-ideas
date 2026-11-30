@@ -116,30 +116,3 @@ def test_opening_office_documents_counts_as_activity(tmp_path):
     assert activity.office_document("~$Data.xlsx", ["Data.xlsx"]) == "Data.xlsx"
     assert activity.office_document("~$nknown.docx", ["Other.docx"]) is None
 
-
-def test_reading_pdfs_counts_as_activity(tmp_path):
-    from research_tracker import reading
-    root = tmp_path / "root"
-    root.mkdir()
-    store = Store([str(root)], "Me")
-    key = store.create_project("P")
-    proj = store.project(key)
-    lit = root / key / "02_literature"
-    lit.mkdir()
-    pdf = lit / "Ketamine for status SRMA.pdf"
-    pdf.write_text("%PDF")
-    elsewhere = tmp_path / "Downloads" / "other.pdf"
-    elsewhere.parent.mkdir()
-    elsewhere.write_text("%PDF")
-    r = reading.Reading()
-    t0 = datetime(2026, 12, 1, 9, 0).timestamp()
-    for minute in range(0, 41):  # 40 minutes with the paper in front
-        r.observe(store, str(pdf), t0 + minute * 60)
-    assert r.observe(store, str(elsewhere), t0) is None  # not in a project: nothing recorded
-    assert r.observe(store, "", t0) is None
-    events = activity.read_events(proj, "2000-01-01")
-    assert all(e["path"] == "02_literature/Ketamine for status SRMA.pdf" and e["read"] for e in events)
-    assert 9 <= len(events) <= 11  # a few minutes apart, not every minute
-    s = activity.build_sessions(events)
-    assert len(s) == 1 and s[0]["start"] == "2026-12-01T09:00:00" and s[0]["end"] >= "2026-12-01T09:36:00"
-    assert activity.describe(s[0]) == "Read Ketamine for status SRMA.pdf"

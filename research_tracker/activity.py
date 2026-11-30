@@ -3,7 +3,6 @@
 The desktop app checks each project folder about once a minute while it runs:
 
 * every file you save (documents, code, data notes...) is recorded with its save time;
-* reading a PDF (or a Word document) that's in front of you is recorded by reading.py;
 * opening a Word, Excel or PowerPoint document is recorded too (from the "~$" lock file Office
   keeps while it's open), even if you don't save it;
 * every commit in a git repository inside the project is recorded with its time and message.
@@ -254,6 +253,10 @@ class Watcher:
         st["commits"] = sorted(seen)[-5000:]
         if events:
             append_events(proj, events)
+            from . import pdfnotes  # highlights and comments in saved PDFs -> lab notebook
+            for e in events:
+                if e["kind"] == "file" and not e.get("opened") and e["path"].lower().endswith(".pdf"):
+                    pdfnotes.capture(proj, e["path"])
         write_sessions(proj)
         return len(events)
 

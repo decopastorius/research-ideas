@@ -385,12 +385,13 @@ every file you save inside each project's folders, and every commit in git repos
 inside them (including the code repository `04_code` links to). Opening a Word, Excel or
 PowerPoint document counts too, even without saving: Office keeps a hidden `~$` file next to it
 while it's open. (Other programs, such as PDF readers, leave no trace when they only open a file.)
-**Reading** counts too: once a minute, if a PDF from a project folder is in front of you in
-Preview, Acrobat, Skim or PDF Expert (or a Word document in Word) and you've used the keyboard or
-mouse in the last 5 minutes, that's recorded as reading it, so an hour with a paper becomes an
-hour-long session ("Read <file>"). Keep papers in the project's folder (e.g. `02_literature`) for
-this; PDFs elsewhere can't be matched to a project. The first time, macOS asks whether Terminal may
-control Preview (or your reader): **Allow**.
+**Reading notes from PDFs.** When you save a PDF in a project folder after highlighting or
+commenting (Preview, Acrobat and most readers save as you go or when you close it), the app copies
+the new highlights, with the highlighted text, and comments into that day's
+`07_SRED_documentation/records/lab_notebook/YYYY-MM-DD_reading-notes.md` (or
+`Reading notes/` in projects without that folder), under the paper's name, with page numbers and
+times. Each note is copied once; the app only adds to these files, so you can write in them too.
+The saves themselves count as activity, so reading-and-annotating time shows up as a work session.
 It records names, times and commit messages only. Then:
 - each time entry shows the files and commits made during it (15 minutes' slack either side),
   and the SR&ED time sheet and project records list them as evidence;

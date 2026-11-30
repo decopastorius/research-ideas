@@ -14,5 +14,9 @@ See [README.md](README.md) for the folder layout and [TODO.md](TODO.md) for open
      its justification;
   3. update `TODO.md` (remove closed items, keep the ordering by value per time spent).
   Keep failed attempts and rejected hypotheses. They are evidence of systematic investigation.
+- **Reading notes.** Research Tracker copies the investigator's PDF highlights and comments into
+  `07_SRED_documentation/records/lab_notebook/YYYY-MM-DD_reading-notes.md`. Read the day's notes when
+  writing the lab-notebook entry, and cite them (and the papers' IDs in `02_literature/LITERATURE_INDEX.md`)
+  where they informed a decision. Don't edit the reading-notes files; add to your own entry instead.
 - Do not edit Research Tracker files (`_Overview.md`, `project.md`, `Inbox/`, `activity/`,
   `timeline/`, `07_SRED_documentation/Research Tracker/`).
