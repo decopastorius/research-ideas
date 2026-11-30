@@ -3,6 +3,8 @@
 The desktop app checks each project folder about once a minute while it runs:
 
 * every file you save (documents, code, data notes...) is recorded with its save time;
+* opening a Word, Excel or PowerPoint document is recorded too (from the "~$" lock file Office
+  keeps while it's open), even if you don't save it;
 * every commit in a git repository inside the project is recorded with its time and message.
 
 Only names, times and commit messages are recorded, never contents. Events are appended to
@@ -65,6 +67,17 @@ def scan_files(path):
             keep.append(d)
         dirnames[:] = keep
         for n in filenames:
+            if n.startswith("~$"):
+                # Word, Excel and PowerPoint keep a "~$" lock file next to a document while it's open:
+                # record the opening even if nothing gets saved.
+                doc = office_document(n, filenames)
+                if doc:
+                    try:
+                        out[OPEN + os.path.normpath(os.path.join(rel_dir, doc)).replace(os.sep, "/")] = \
+                            os.path.getmtime(os.path.join(dirpath, n))
+                    except OSError:
+                        pass
+                continue
             if _skip_file(n):
                 continue
             full = os.path.join(dirpath, n)
@@ -83,6 +96,20 @@ def scan_files(path):
             except OSError:
                 pass
     return out
+
+
+OPEN = "open:"  # scan key prefix for "this document is open" (see office_document)
+
+
+def office_document(lock, names):
+    """The document an Office lock file belongs to. Word shortens long names by replacing their
+    first two characters with "~$" ("~$ft methods.docx" for "Draft methods.docx"); Excel keeps the
+    whole name ("~$Data.xlsx")."""
+    rest = lock[2:]
+    for n in names:
+        if not n.startswith("~$") and (n == rest or (len(n) == len(lock) and n[2:] == rest)):
+            return n
+    return None
 
 
 def linked_repos(path):
@@ -211,7 +238,10 @@ class Watcher:
             # linked code folder), not worked on: only recent ones count.
             if (prev is None and mtime >= cutoff) or (prev is not None and mtime > prev + 1):
                 if mtime <= now + 60:
-                    events.append({"t": _iso(mtime), "kind": "file", "path": rel})
+                    if rel.startswith(OPEN):
+                        events.append({"t": _iso(mtime), "kind": "file", "path": rel[len(OPEN):], "opened": True})
+                    else:
+                        events.append({"t": _iso(mtime), "kind": "file", "path": rel})
         st["files"] = files
         seen = set(st.get("commits", []))
         for repo in find_repos(proj["path"]):

@@ -149,44 +149,33 @@ def _settled(path, now):
     return now - latest >= SETTLE_SECONDS
 
 
-def import_project(store, proj, delete=True, now=None):
-    """Import new emails from the project's Correspondence folder. Returns a summary dict."""
-    folder = os.path.join(proj["path"], FOLDER)
-    files = _exports(folder)
-    result = {"emails": 0, "threads": 0, "files": 0, "errors": []}
-    if not files:
-        return result
-    reg_path = os.path.join(folder, REGISTRY)
+def _registry(proj):
+    path = os.path.join(proj["path"], FOLDER, REGISTRY)
     try:
-        with open(reg_path, encoding="utf-8") as f:
-            reg = json.load(f)
+        with open(path, encoding="utf-8") as f:
+            return path, json.load(f)
     except (OSError, ValueError):
-        reg = {}
+        return path, {}
+
+
+def known_ids(proj):
+    """Message-IDs already recorded in this project."""
+    return set(_registry(proj)[1].get("messages", []))
+
+
+def record_messages(store, proj, messages):
+    """Add emails to the project's conversations (one Discussion per thread), skipping ones already
+    recorded. Returns {thread key: [new messages]}."""
+    reg_path, reg = _registry(proj)
     seen = set(reg.get("messages", []))
     threads = reg.get("threads", {})
     by_email = {c["email"].strip().lower(): c["id"] for c in store.items(proj, "collaborators") if c["email"]}
-
     new = {}
-    done_files = []
-    now = now if now is not None else datetime.now().timestamp()
-    for path in files:
-        if not _settled(path, now):
-            result["waiting"] = result.get("waiting", 0) + 1
-            continue  # still being written; read it next time
-        try:
-            messages = read_messages(path)
-        except Exception as e:  # unreadable file: leave it for next time
-            result["errors"].append(f"{os.path.basename(path)}: {e}")
+    for m in messages:
+        if m["id"] in seen:
             continue
-        if not messages:
-            result["errors"].append(f"{os.path.basename(path)}: no emails found in it")
-            continue
-        for m in messages:
-            if m["id"] in seen:
-                continue
-            seen.add(m["id"])
-            new.setdefault(thread_key(m["subject"]), []).append(m)
-        done_files.append(path)
+        seen.add(m["id"])
+        new.setdefault(thread_key(m["subject"]), []).append(m)
 
     discussions = {d["id"]: d for d in store.items(proj, "discussions")}
     for key, msgs in new.items():
@@ -207,11 +196,38 @@ def import_project(store, proj, delete=True, now=None):
                 "summary": "\n".join(lines), "follow_ups": "",
             })
             threads[key] = did
-        result["threads"] += 1
-        result["emails"] += len(msgs)
-
-    os.makedirs(folder, exist_ok=True)
+    os.makedirs(os.path.dirname(reg_path), exist_ok=True)
     write_atomic(reg_path, json.dumps({"messages": sorted(seen), "threads": threads}, indent=1))
+    return new
+
+
+def import_project(store, proj, delete=True, now=None):
+    """Import new emails from the project's Correspondence folder. Returns a summary dict."""
+    folder = os.path.join(proj["path"], FOLDER)
+    files = _exports(folder)
+    result = {"emails": 0, "threads": 0, "files": 0, "errors": []}
+    if not files:
+        return result
+    messages, done_files = [], []
+    now = now if now is not None else datetime.now().timestamp()
+    for path in files:
+        if not _settled(path, now):
+            result["waiting"] = result.get("waiting", 0) + 1
+            continue  # still being written; read it next time
+        try:
+            found = read_messages(path)
+        except Exception as e:  # unreadable file: leave it for next time
+            result["errors"].append(f"{os.path.basename(path)}: {e}")
+            continue
+        if not found:
+            result["errors"].append(f"{os.path.basename(path)}: no emails found in it")
+            continue
+        messages += found
+        done_files.append(path)
+
+    new = record_messages(store, proj, messages)
+    result["threads"] = len(new)
+    result["emails"] = sum(len(v) for v in new.values())
     if delete:
         for path in done_files:
             shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)

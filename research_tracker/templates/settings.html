@@ -29,6 +29,12 @@
       right-click your work account in the sidebar, choose <strong>New Calendar</strong> and give it exactly this name.
       Putting it under your work account (not "On My Computer") makes it appear in Outlook on the web and on your phone.
       The first time, macOS asks whether to let Terminal control Microsoft Outlook: choose <strong>Allow</strong>.</p>
+    <label>Outlook mail folder for logging emails <span class="muted small">(legacy Outlook for Mac; leave empty to turn off)</span>
+      <input name="outlook_mail_folder" value="{{ current.get('outlook_mail_folder', '') }}" placeholder="Research Tracker"></label>
+    <p class="muted small">Create a mail folder in Outlook with exactly this name (in your work account, e.g. right-click
+      Inbox › New Folder). The app adds a subfolder for each current project. Move an email into a project's subfolder,
+      from any device, and it becomes a 15-minute time entry (one per conversation) for you to classify, and is added to
+      the project's conversations. Only the date, subject and people are read, never the message.</p>
     {% endif %}
     <button class="btn primary">Save</button>
   </form>

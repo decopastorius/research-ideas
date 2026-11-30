@@ -307,6 +307,23 @@ organised by line.
 Re-exporting the same folder later is fine: emails already recorded are recognised and skipped.
 Exports that changed in the last two minutes are left until Outlook has finished writing them.
 
+### Log an email as time (legacy Outlook for Mac)
+1. In Outlook, create a mail folder in your work account (e.g. right-click Inbox › New Folder) called
+   `Research Tracker`.
+2. In Research Tracker **Settings**, enter that name under **Outlook mail folder for logging emails**.
+3. Within a few minutes the app adds a subfolder for each current project (stages seed to submitted).
+
+Move or drag an email into a project's subfolder, from the Mac, the web or your phone. While Outlook
+is open on the Mac, within about 5 minutes the app:
+- adds a **15-minute time entry** ending when it picked the email up (one per conversation, if you
+  file several emails of a thread together), titled "Email: subject", with the people involved and
+  no activity yet: classify it and adjust the times as for any entry;
+- adds the email to the project's **Discussions**, in its conversation.
+
+Only the date and time, subject, sender and recipients are read, never the message itself. The
+email stays where you put it, and is logged only once (also if the same email later arrives in an
+exported folder). **Sync with Outlook now** on the dashboard checks at once.
+
 ### Your tracked time into Outlook
 
 **Legacy Outlook for Mac (recommended):** the Mac app writes each time entry straight into a
@@ -362,7 +379,10 @@ starts a new one, opens the app, or checks for updates.
 
 **File activity (Mac app).** While the desktop app runs, it records about once a minute
 every file you save inside each project's folders, and every commit in git repositories
-inside them. It records names, times and commit messages only. Then:
+inside them (including the code repository `04_code` links to). Opening a Word, Excel or
+PowerPoint document counts too, even without saving: Office keeps a hidden `~$` file next to it
+while it's open. (Other programs, such as PDF readers, leave no trace when they only open a file.)
+It records names, times and commit messages only. Then:
 - each time entry shows the files and commits made during it (15 minutes' slack either side),
   and the SR&ED time sheet and project records list them as evidence;
 - saves less than an hour apart form a work session; a session with no time entry appears under

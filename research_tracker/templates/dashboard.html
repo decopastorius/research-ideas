@@ -104,6 +104,17 @@
 
 <section class="card outlook" id="outlook">
   <h2>Your time in Outlook</h2>
+  {% if outlook_mac and outlook_mail %}
+  <p class="muted small">Emails moved into a project's subfolder of <strong>{{ outlook_mail }}</strong> in Outlook become time entries.
+    {% if outlook_mail_last %}Last checked {{ outlook_mail_last['at'].replace('T', ' ')[:16] }}{% if not outlook_mail_last['error'] %}: all good.{% endif %}{% endif %}</p>
+  {% if outlook_mail_last and outlook_mail_last['error'] %}<p class="small" style="color: var(--danger)">{{ outlook_mail_last['error'] }}</p>{% endif %}
+  {% if not outlook_calendar %}
+  <form method="post" action="{{ url_for('views.outlook_sync') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn">Check filed emails now</button>
+  </form>
+  {% endif %}
+  {% endif %}
   {% if outlook_mac and outlook_calendar %}
   <p class="muted small">Time entries are written into your Outlook calendar <strong>{{ outlook_calendar }}</strong>
     while Outlook is open, and kept up to date as you change them.

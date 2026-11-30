@@ -20,7 +20,9 @@ def load(path):
             # Delete email exports from Dropbox once their details have been recorded.
             "delete_imported_email": data.get("delete_imported_email", True),
             # Outlook for Mac calendar that time entries are written into ("" = off).
-            "outlook_calendar": data.get("outlook_calendar", "")}
+            "outlook_calendar": data.get("outlook_calendar", ""),
+            # Outlook for Mac mail folder whose project subfolders are logged as time ("" = off).
+            "outlook_mail_folder": data.get("outlook_mail_folder", "")}
 
 
 def save(path, data):
