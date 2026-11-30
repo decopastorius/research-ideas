@@ -69,6 +69,8 @@ def serve(background=False):
     activity.start_background(current_store, os.path.join(HOME, "activity-state.json"))
     if background:
         threading.Thread(target=keep_updated, name="updater", daemon=True).start()
+        threading.Thread(target=close_starter_window, name="close-window", daemon=True).start()
+        refresh_starter()
     else:
         threading.Timer(1.0, webbrowser.open, [URL]).start()
         print(f"Research Tracker is running at {URL}\nLeave this window open while you use it; close it to stop.")
@@ -130,13 +132,54 @@ def starter_script():
         "#!/bin/bash",
         "# Started at login by Research Tracker (see run.py). Safe to delete; run 'Stop starting at login' to undo.",
         f"cd {q(HERE)} || exit 1",
-        f"PYTHONDONTWRITEBYTECODE=1 nohup {q(PY)} {q(os.path.abspath(__file__))} --background >> {q(LOG)} 2>&1 < /dev/null &",
+        # The app closes this window itself once this script has exited (see close_starter_window).
+        f'RT_CLOSE_TTY="$(tty)" PYTHONDONTWRITEBYTECODE=1 nohup {q(PY)} {q(os.path.abspath(__file__))} --background '
+        f'>> {q(LOG)} 2>&1 < /dev/null &',
         "disown",
-        "(sleep 2; osascript -e 'tell application \"Terminal\" to close (every window whose name contains \"start-background\")' "
-        ">/dev/null 2>&1) &",
+        "sleep 2  # give the app time to start before this window can close",
         "exit 0",
         "",
     ])
+
+
+CLOSE_WINDOW = """tell application "Terminal"
+  repeat with w in windows
+    repeat with t in tabs of w
+      if tty of t is "%s" then
+        close w
+        return
+      end if
+    end repeat
+  end repeat
+end tell"""
+
+
+def close_starter_window():
+    """Close the Terminal window the starter script ran in (its script has finished by now)."""
+    tty = os.environ.pop("RT_CLOSE_TTY", "")
+    if not tty.startswith("/dev/"):
+        return
+    import signal
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)  # closing the window must not stop the app
+    try:
+        os.setsid()  # detach from that window, so closing it doesn't ask about a running process
+    except OSError:
+        pass
+    time.sleep(3)
+    subprocess.call(["osascript", "-e", CLOSE_WINDOW % tty], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def refresh_starter():
+    """Keep an installed starter script current after updates (install_login isn't re-run)."""
+    if os.path.exists(STARTER):
+        try:
+            with open(STARTER) as f:
+                if f.read() == starter_script():
+                    return
+            with open(STARTER, "w") as f:
+                f.write(starter_script())
+        except OSError:
+            pass
 
 
 def agent_plist():
