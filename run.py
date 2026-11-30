@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -118,7 +119,11 @@ if __name__ == "__main__":
     if already_running():
         if not background:
             webbrowser.open(URL)
-        sys.exit(0)
+            sys.exit(0)
+        # Started at login while another copy is open: wait and take over when it closes,
+        # rather than exiting (which would leave nothing running once that copy is closed).
+        while already_running():
+            time.sleep(10)
     if os.path.normcase(os.path.abspath(sys.prefix)) == os.path.normcase(os.path.abspath(VENV)):
         serve(background)
     else:
