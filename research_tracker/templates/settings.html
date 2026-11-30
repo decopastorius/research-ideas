@@ -32,10 +32,11 @@
     <label>Outlook mail folder for logging emails <span class="muted small">(legacy Outlook for Mac; leave empty to turn off)</span>
       <input name="outlook_mail_folder" value="{{ current.get('outlook_mail_folder', '') }}" placeholder="Inbox/1 Projects"></label>
     <p class="muted small">A folder in your work account, by name or path (e.g. <code>Inbox/1 Projects</code>). The app adds
-      a subfolder <strong>Log time - &lt;project&gt;</strong> in it for each current project and reads only those; your
-      own folders there are never read. Move an email into a "Log time" folder, from any device, and it becomes a
-      15-minute time entry (one per conversation) for you to classify, and is added to the project's conversations.
-      Only the date, subject and people are read, never the message.</p>
+      a subfolder named after each current project and reads only the folders it made itself; your own folders there
+      are never read (if one already has a project's name, the app's is called "… (log time)"). Move an email into a
+      project's folder, from any device, and it becomes a 15-minute time entry (one per conversation) for you to
+      classify, and is added to the project's conversations. Only the date, subject and people are read, never the
+      message.</p>
     {% endif %}
     <button class="btn primary">Save</button>
   </form>

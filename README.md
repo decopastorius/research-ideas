@@ -312,11 +312,12 @@ Exports that changed in the last two minutes are left until Outlook has finished
    `Inbox/1 Projects`, or a new one.
 2. In Research Tracker **Settings**, enter its name or path under **Outlook mail folder for logging
    emails**.
-3. Within a few minutes the app adds a subfolder **Log time - <project>** in it for each current
-   project (stages seed to submitted). It reads only these; your own folders there, even ones named
-   like a project, are never read.
+3. Within a few minutes the app adds a subfolder named after each current project (stages seed to
+   submitted). It reads only the folders it made itself (it knows them by Outlook's folder id, so
+   renaming one is fine); your own folders there are never read. If you already have a folder with
+   a project's name, the app's is called "<project> (log time)".
 
-Move or drag an email into a project's **Log time** folder, from the Mac, the web or your phone. While Outlook
+Move or drag an email into the app's folder for the project, from the Mac, the web or your phone. While Outlook
 is open on the Mac, within about 5 minutes the app:
 - adds a **15-minute time entry** ending when it picked the email up (one per conversation, if you
   file several emails of a thread together), titled "Email: subject", with the people involved and

@@ -1,8 +1,9 @@
 """Log emails you file in Outlook as time entries (legacy Outlook for Mac).
 
 Choose a mail folder in Outlook (e.g. "Research Tracker", or a path such as "Inbox/1 Projects").
-The Mac app adds a subfolder "Log time - <project>" in it for each current project, and reads only
-those: your own folders there, even one named like a project, are never read. Move or drag an email into a project's subfolder, on any device, and while
+The Mac app adds a subfolder named after each current project, and reads only the folders it made
+itself (remembered by Outlook's folder id): your own folders there are never read, and if one
+already has a project's name, the app's folder is called "<project> (log time)" instead. Move or drag an email into a project's subfolder, on any device, and while
 Outlook is open on the Mac the app:
 
 * adds a time entry for it (15 minutes by default, ending when it was picked up), for you to
@@ -80,8 +81,8 @@ on resolvePath(thePath)
 end resolvePath
 '''
 
-# argv: folder name or path ("Inbox/1 Projects"), then project folder names to create if missing.
-# Returns, per subfolder: name US id US id ... RS
+# argv: folder name or path ("Inbox/1 Projects").
+# Returns, per subfolder: name US folder id US message id US message id ... RS
 LIST_SCRIPT = _FIND + r'''
 on run argv
 	set RS to character id 30
@@ -89,17 +90,9 @@ on run argv
 	set top to my resolvePath(item 1 of argv)
 	if top is missing value then return "NOFOLDER"
 	tell application "Microsoft Outlook"
-		set existing to name of every mail folder of top
-		repeat with i from 2 to count of argv
-			if existing does not contain (item i of argv) then
-				try
-					make new mail folder at top with properties {name:(item i of argv)}
-				end try
-			end if
-		end repeat
 		set out to ""
 		repeat with f in mail folders of top
-			set out to out & (name of f)
+			set out to out & (name of f) & US & ((id of f) as text)
 			repeat with m in messages of f
 				set out to out & US & ((id of m) as text)
 			end repeat
@@ -107,6 +100,30 @@ on run argv
 		end repeat
 	end tell
 	return out
+end run
+'''
+
+# argv: folder name or path, then names of subfolders to create. Returns their ids (RS-separated, "!" if it failed)
+# and, last, "ERR:" and the first error.
+CREATE_SCRIPT = _FIND + r'''
+on run argv
+	set RS to character id 30
+	set top to my resolvePath(item 1 of argv)
+	if top is missing value then return "NOFOLDER"
+	set out to ""
+	set firstErr to ""
+	tell application "Microsoft Outlook"
+		repeat with i from 2 to count of argv
+			try
+				set f to make new mail folder at top with properties {name:(item i of argv)}
+				set out to out & ((id of f) as text) & RS
+			on error errMsg
+				set out to out & "!" & RS
+				if firstErr is "" then set firstErr to errMsg
+			end try
+		end repeat
+	end tell
+	return out & "ERR:" & firstErr
 end run
 '''
 
@@ -176,22 +193,21 @@ def _osascript(script, argv):
     return r.stdout.rstrip("\n")
 
 
-PREFIX = "Log time - "  # only subfolders named like this (made by the app) are ever read
+CLASH = " (log time)"  # added when you already have a folder with the project's name
 
 
 def folder_name(proj):
-    """Outlook folder name for a project. The prefix keeps it apart from your own folders, even one
-    with the project's name (Outlook doesn't allow some characters in folder names)."""
-    return PREFIX + (re.sub(r"[/\\:]+", "-", proj["title"]).strip()[:80] or proj["key"])
+    """Outlook folder name for a project: its title (Outlook doesn't allow some characters in folder names)."""
+    return re.sub(r"[/\\:]+", "-", proj["title"]).strip()[:80] or proj["key"]
 
 
 def parse_list(out):
-    """{subfolder name: [outlook ids]}"""
+    """{folder id: (name, [message ids])}"""
     folders = {}
     for rec in out.split(RS):
-        if rec.strip("\n"):
-            parts = rec.strip("\n").split(US)
-            folders[parts[0]] = [p for p in parts[1:] if p]
+        parts = rec.strip("\n").split(US)
+        if len(parts) >= 2 and parts[1]:
+            folders[parts[1]] = (parts[0], [p for p in parts[2:] if p])
     return folders
 
 
@@ -268,37 +284,58 @@ def log_entries(store, proj, new_threads, now, minutes=DEFAULT_MINUTES):
 
 def scan(store, folder, state_path=STATE, run=None, now=None, minutes=DEFAULT_MINUTES):
     """Log new emails filed in the project subfolders of `folder`. Returns a summary dict."""
-    folder = (folder or "").strip()
+    folder = (folder or "").strip().strip("/").strip()  # "Inbox/1 Projects/" works too
     if not folder or not store or not store.roots:
         return None
     run = run or _osascript
     with _lock:
         state = load_state(state_path)
         if state["folder"] != folder:
-            state = {"folder": folder, "done": []}
-        projects = {}
-        for p in store.projects():
-            if p["writable"]:
-                projects.setdefault(folder_name(p), p)
-        create = sorted(n for n, p in projects.items() if p["status"] in ACTIVE)
+            state = {"folder": folder, "done": [], "created": {}}
+        created = state.setdefault("created", {})  # Outlook folder id -> project key: the only folders ever read
+        projects = {p["key"]: p for p in store.projects() if p["writable"]}
         result = {"at": (now or datetime.now()).isoformat(timespec="seconds"), "emails": 0, "entries": 0, "error": ""}
+        missing = f'Outlook has no mail folder "{folder}". Check the name or path in Settings (e.g. Inbox/1 Projects).'
         try:
-            out = run(LIST_SCRIPT, [folder] + create)
+            out = run(LIST_SCRIPT, [folder])
             if out.strip() == "NOFOLDER":
-                raise OutlookError(f'Outlook has no mail folder called "{folder}". Create it in Outlook (see Settings), '
-                                   "or correct the name in Settings.")
+                raise OutlookError(missing)
             listing = parse_list(out)
+            for fid in [f for f in created if f not in listing]:
+                del created[fid]  # you deleted it: made again below if the project is current
+            # A folder for each current project that doesn't have one yet, named after it; never one of yours.
+            names = {name for name, _ in listing.values()}
+            have = set(created.values())
+            to_make = []
+            for key, p in sorted(projects.items()):
+                if p["status"] in ACTIVE and key not in have:
+                    name = folder_name(p)
+                    if name in names:
+                        name += CLASH
+                    if name not in names:
+                        to_make.append((key, name))
+                        names.add(name)
+            if to_make:
+                made = run(CREATE_SCRIPT, [folder] + [n for _, n in to_make])
+                if made.strip() == "NOFOLDER":
+                    raise OutlookError(missing)
+                parts = made.split(RS)
+                err = parts.pop()[4:] if parts and parts[-1].startswith("ERR:") else ""
+                for (key, name), fid in zip(to_make, parts):
+                    if fid and fid != "!":
+                        created[fid] = key
+                if err:
+                    result["error"] = f"Outlook couldn't create a project folder: {err}"
             done = set(state["done"])
-            # Only the app's own subfolders ("Log time - <project>"); your other folders are never read.
-            wanted = {oid: name for name, ids in listing.items() if name.startswith(PREFIX) and name in projects
+            wanted = {oid: created[fid] for fid, (_, ids) in listing.items() if fid in created and created[fid] in projects
                       for oid in ids if oid not in done}
             details = parse_details(run(DETAIL_SCRIPT, list(wanted))) if wanted else {}
             per_project = {}
             for oid, msg in details.items():
                 per_project.setdefault(wanted[oid], []).append(msg)
             when = now or datetime.now()
-            for name, msgs in per_project.items():
-                proj = projects[name]
+            for key, msgs in per_project.items():
+                proj = projects[key]
                 new = mailimport.record_messages(store, proj, msgs)
                 result["emails"] += sum(len(v) for v in new.values())
                 result["entries"] += log_entries(store, proj, new, when, minutes)
