@@ -26,6 +26,10 @@
   {% if version %}
   <p class="muted small">Version {{ version.version }}{% if version.updated %}, updated {{ version.updated.replace('T', ' ') }}{% endif %}.
     {{ 'Updates install automatically.' if version.auto else 'Automatic updates are off.' }}</p>
+  <form method="post" action="{{ url_for('views.update_now') }}" id="update">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn">Check for updates now</button>
+  </form>
   {% endif %}
 </section>
 {% endblock %}

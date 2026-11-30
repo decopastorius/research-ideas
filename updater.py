@@ -49,10 +49,15 @@ def local_head(folder):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
-def update(folder, url=REPO_URL):
-    """Bring `folder` up to date. Returns {"updated": bool, "version": short id, "error": message or None}."""
+def update(folder, url=REPO_URL, force=False):
+    """Bring `folder` up to date. Returns {"updated": bool, "version": short id, "error": message or None}.
+
+    `force` (the Update button) updates even if automatic updates are turned off."""
     result = {"updated": False, "version": (local_head(folder) or "")[:7], "error": None}
-    if not enabled():
+    if shutil.which("git") is None:
+        result["error"] = "git isn't installed (it comes with Apple's command line developer tools)"
+        return result
+    if not force and not enabled():
         return result
     try:
         branch, sha = remote_head(url)

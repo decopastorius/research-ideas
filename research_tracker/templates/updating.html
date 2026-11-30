@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Updating · Research Tracker{% endblock %}
+{% block content %}
+<meta http-equiv="refresh" content="15;url={{ url_for('views.settings') }}">
+<section class="narrow card">
+  <h1>Updated to version {{ version }}</h1>
+  <p>Research Tracker is restarting with the new version. This page reloads by itself in about 15 seconds.</p>
+  <p class="muted small">If it doesn't come back within a minute, reload the page.</p>
+</section>
+{% endblock %}

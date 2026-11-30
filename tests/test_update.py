@@ -57,3 +57,28 @@ def test_opt_out_and_offline(setup):
     os.remove(updater.OPT_OUT)
     r = updater.update(str(install), url=str(remote) + "-missing")  # GitHub unreachable: no harm done
     assert r["updated"] is False and r["error"] and (install / "run.py").read_text() == "v1"
+
+
+def test_update_button(tmp_path, monkeypatch):
+    import json
+    import research_tracker.views as views
+    from research_tracker import create_app
+    root = tmp_path / "Projects"
+    root.mkdir()
+    settings = tmp_path / "s.json"
+    settings.write_text(json.dumps({"name": "A", "roots": [str(root)]}))
+    app = create_app({"TESTING": True, "SETTINGS_PATH": str(settings)})
+    c = app.test_client()
+    with c.session_transaction() as s:
+        s["csrf_token"] = "t"
+    assert b"Check for updates now" in c.get("/settings").data
+    restarted = []
+    monkeypatch.setattr(views, "restart_soon", lambda: restarted.append(True))
+    monkeypatch.setattr(updater, "update", lambda folder, url=None, force=False: {"updated": False, "version": "abc1234", "error": None})
+    r = c.post("/update", data={"csrf_token": "t"}, follow_redirects=True)
+    assert b"up to date (version abc1234)" in r.data and not restarted
+    monkeypatch.setattr(updater, "update", lambda folder, url=None, force=False: {"updated": True, "version": "def5678", "error": None})
+    r = c.post("/update", data={"csrf_token": "t"})
+    import time
+    time.sleep(0.2)
+    assert b"Updated to version def5678" in r.data and restarted

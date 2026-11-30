@@ -149,6 +149,42 @@ def python_identity():
     return app if os.path.isdir(app) else os.path.realpath(sys.executable)
 
 
+# --------------------------------------------------------------------------- updates
+
+APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def restart_soon():
+    """Install anything a new version needs, then hand over to a fresh copy of the app."""
+    import time
+    time.sleep(1)
+    import run  # the launcher, next to this package
+    try:
+        run.ensure_venv()
+    except Exception:
+        pass
+    run.restart_background()
+
+
+@bp.route("/update", methods=("POST",))
+def update_now():
+    try:
+        import updater
+    except ImportError:
+        flash("Updating isn't available in this copy.")
+        return redirect(url_for("views.settings"))
+    result = updater.update(APP_DIR, force=True)
+    if result["error"]:
+        flash(f"Couldn't check for updates: {result['error']}")
+    elif not result["updated"]:
+        flash(f"You're up to date (version {result['version']}).")
+    else:
+        import threading
+        threading.Thread(target=restart_soon, daemon=True).start()
+        return render_template("updating.html", version=result["version"])
+    return redirect(url_for("views.settings"))
+
+
 # --------------------------------------------------------------------------- time entries to Outlook
 
 @bp.route("/outlook/time.ics", methods=("POST",))
