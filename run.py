@@ -67,10 +67,40 @@ def serve(background=False):
         return Store(s["roots"], s["name"]) if s["roots"] else None
 
     activity.start_background(current_store, os.path.join(HOME, "activity-state.json"))
-    if not background:
+    if background:
+        threading.Thread(target=keep_updated, name="updater", daemon=True).start()
+    else:
         threading.Timer(1.0, webbrowser.open, [URL]).start()
         print(f"Research Tracker is running at {URL}\nLeave this window open while you use it; close it to stop.")
     app.run(host="127.0.0.1", port=PORT)
+
+
+UPDATE_EVERY = 6 * 3600
+
+
+def keep_updated():
+    """Background copy: check GitHub every few hours; after an update, restart into the new version."""
+    import updater
+    while True:
+        time.sleep(UPDATE_EVERY)
+        if updater.update(HERE)["updated"]:
+            try:
+                ensure_venv()  # install anything new the update needs
+            except Exception:
+                pass
+            os._exit(3)  # macOS restarts the background copy (it only does so after a non-zero exit)
+
+
+def update_before_start(args):
+    """Check for a new version before starting; if one was installed, start again with it."""
+    if "--no-update" in args:
+        return
+    sys.path.insert(0, HERE)
+    import updater
+    result = updater.update(HERE)
+    if result["updated"]:
+        print(f"Research Tracker updated to version {result['version']}.")
+        os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "--no-update"] + args)
 
 
 PROTECTED = ("Documents", "Desktop", "Downloads", "Library/CloudStorage", "Library/Mobile Documents", "Dropbox")
@@ -133,6 +163,7 @@ if __name__ == "__main__":
         remove_login()
         sys.exit(0)
     background = "--background" in args
+    update_before_start(args)
     if already_running():
         if not background:
             webbrowser.open(URL)
@@ -146,4 +177,4 @@ if __name__ == "__main__":
     else:
         ensure_venv()
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")  # keep __pycache__ out of Dropbox
-        sys.exit(subprocess.call([PY, os.path.abspath(__file__)] + args, env=env))
+        sys.exit(subprocess.call([PY, os.path.abspath(__file__)] + args + ["--no-update"], env=env))

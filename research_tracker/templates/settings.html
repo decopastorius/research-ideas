@@ -23,5 +23,9 @@
     </p>
     <button class="btn primary">Save</button>
   </form>
+  {% if version %}
+  <p class="muted small">Version {{ version.version }}{% if version.updated %}, updated {{ version.updated.replace('T', ' ') }}{% endif %}.
+    {{ 'Updates install automatically.' if version.auto else 'Automatic updates are off.' }}</p>
+  {% endif %}
 </section>
 {% endblock %}

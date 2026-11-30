@@ -322,6 +322,17 @@ any time at <http://127.0.0.1:5151> or with **Start Research Tracker.command**. 
 whether Python may access files in Dropbox, choose **Allow**. To undo it, double-click
 **Stop starting at login (Mac).command**.
 
+## Updates
+
+The Mac app updates itself from GitHub: each time it starts, and every six hours while it runs
+in the background. It downloads only what changed, installs anything new the update needs, and
+restarts in a few seconds. The first update turns a downloaded ZIP folder into a git checkout
+(git must be installed; it comes with Apple's command line developer tools). **Settings** shows
+the installed version and when it last updated.
+
+To turn automatic updates off, run `touch ~/.research-tracker/no-auto-update` in Terminal
+(delete that file to turn them back on). The phone app updates by itself whenever it's opened.
+
 ## Working with EndNote
 
 - **EndNote → Research Tracker:** in EndNote, select the references and choose

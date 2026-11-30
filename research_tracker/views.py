@@ -185,8 +185,13 @@ def settings():
             inbox.ensure_inbox(roots[0])
             flash("Settings saved.")
             return redirect(url_for("views.dashboard"))
+    try:
+        import updater  # lives next to run.py
+        version = updater.version_info(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    except ImportError:
+        version = None
     return render_template(
-        "settings.html", current=current, suggestion=settings_mod.suggested_root(),
+        "settings.html", current=current, suggestion=settings_mod.suggested_root(), version=version,
         dropboxes=settings_mod.find_dropbox(), first_run=not current["roots"],
     )
 
