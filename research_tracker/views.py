@@ -7,7 +7,7 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import inbox, mailimport, ris, timecal
+from . import inbox, mailimport, outlook, ris, timecal
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -112,6 +112,7 @@ def refresh_after_change(response):
                 timecal.write_feed(g.store)  # keep the Outlook calendar of your time current
             except OSError:
                 pass
+            outlook.sync_soon(g.store, g.settings.get("outlook_calendar"))
     return response
 
 
@@ -267,6 +268,30 @@ def outlook_batch():
     return download(text, f"Research Tracker time {today()}.ics", "text/calendar")
 
 
+@bp.route("/outlook/sync", methods=("POST",))
+def outlook_sync():
+    """Write time entries into the Outlook calendar now, and say how it went."""
+    cal = g.settings.get("outlook_calendar", "")
+    if not cal:
+        flash("Choose the Outlook calendar for your time in Settings first.")
+        return redirect(url_for("views.settings") + "#outlook")
+    try:
+        running_now = outlook.outlook_running()
+    except Exception:
+        running_now = False
+    if not running_now:
+        flash("Open Outlook first, then sync again.")
+        return redirect(url_for("views.dashboard") + "#outlook")
+    r = outlook.sync(g.store, cal)
+    if r and r["error"]:
+        flash(r["error"])
+    elif r:
+        n = r["created"] + r["updated"] + r["deleted"]
+        flash(f'Outlook calendar "{cal}" is up to date' + (
+            f" ({r['created']} added, {r['updated']} updated, {r['deleted']} removed)." if n else "."))
+    return redirect(url_for("views.dashboard") + "#outlook")
+
+
 # --------------------------------------------------------------------------- settings
 
 @bp.route("/settings", methods=("GET", "POST"))
@@ -290,10 +315,13 @@ def settings():
         if errors:
             for e in errors:
                 flash(e)
-            current = {"name": name, "roots": roots, "delete_imported_email": bool(request.form.get("delete_imported_email"))}
+            current = {"name": name, "roots": roots, "delete_imported_email": bool(request.form.get("delete_imported_email")),
+                       "outlook_calendar": request.form.get("outlook_calendar", "").strip()}
         else:
             settings_mod.save(path, {"name": name, "roots": roots,
-                                     "delete_imported_email": bool(request.form.get("delete_imported_email"))})
+                                     "delete_imported_email": bool(request.form.get("delete_imported_email")),
+                                     "outlook_calendar": request.form.get("outlook_calendar", "").strip()})
+            outlook.sync_soon(g.store, request.form.get("outlook_calendar", ""))
             inbox.ensure_inbox(roots[0])
             flash("Settings saved.")
             return redirect(url_for("views.dashboard"))
@@ -304,7 +332,7 @@ def settings():
         version = None
     return render_template(
         "settings.html", current=current, suggestion=settings_mod.suggested_root(), version=version,
-        dropboxes=settings_mod.find_dropbox(), first_run=not current["roots"],
+        dropboxes=settings_mod.find_dropbox(), first_run=not current["roots"], outlook_mac=outlook.available(),
     )
 
 
@@ -372,6 +400,8 @@ def dashboard():
         tag=tag, all_tags=all_tags, notes=notes, candidates=len(store.candidate_folders()),
         blocked=store.blocked_roots(), python_app=python_identity(),
         new_time=len(timecal.new_batch(store)[1]), feed_path=os.path.join(store.roots[0], timecal.FEED),
+        outlook_mac=outlook.available(), outlook_calendar=g.settings.get("outlook_calendar", ""),
+        outlook_last=outlook.last_result() if outlook.available() else None,
         unlogged=[{"project": p, "session": s, "times": file_activity.suggested_times(s), "text": file_activity.describe(s)}
                   for p in projects if p["writable"] for s in file_activity.unlogged(store, p)],
         activities=ALL_ACTIVITIES,

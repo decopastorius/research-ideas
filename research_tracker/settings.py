@@ -18,7 +18,9 @@ def load(path):
         data = {}
     return {"name": data.get("name", ""), "roots": [r for r in data.get("roots", []) if r],
             # Delete email exports from Dropbox once their details have been recorded.
-            "delete_imported_email": data.get("delete_imported_email", True)}
+            "delete_imported_email": data.get("delete_imported_email", True),
+            # Outlook for Mac calendar that time entries are written into ("" = off).
+            "outlook_calendar": data.get("outlook_calendar", "")}
 
 
 def save(path, data):

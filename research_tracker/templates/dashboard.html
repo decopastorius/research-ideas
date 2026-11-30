@@ -102,17 +102,29 @@
 </section>
 {% endif %}
 
-<section class="card outlook">
+<section class="card outlook" id="outlook">
   <h2>Your time in Outlook</h2>
-  <p class="muted small">Every time entry is kept as a calendar in <code>{{ feed_path }}</code>, updated as you log time.
-    Subscribe to it once from Outlook (see the README) and your tracked time appears there automatically,
-    or add batches yourself:</p>
+  {% if outlook_mac and outlook_calendar %}
+  <p class="muted small">Time entries are written into your Outlook calendar <strong>{{ outlook_calendar }}</strong>
+    while Outlook is open, and kept up to date as you change them.
+    {% if outlook_last %}Last synced {{ outlook_last['at'].replace('T', ' ')[:16] }}{% if not outlook_last['error'] %}: all good.{% endif %}{% endif %}</p>
+  {% if outlook_last and outlook_last['error'] %}<p class="small" style="color: var(--danger)">{{ outlook_last['error'] }}</p>{% endif %}
+  <form method="post" action="{{ url_for('views.outlook_sync') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn">Sync with Outlook now</button>
+  </form>
+  {% else %}
+  {% if outlook_mac %}<p class="small">Using legacy Outlook for Mac? Choose a calendar for your time in
+    <a href="{{ url_for('views.settings') }}#outlook">Settings</a> and every entry goes straight into Outlook.</p>{% endif %}
+  <p class="muted small">Every time entry is also kept as a calendar in <code>{{ feed_path }}</code>, for subscribing
+    from Outlook where your organization allows it (see the README). Or add batches yourself:</p>
   <form method="post" action="{{ url_for('views.outlook_batch') }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="btn {{ 'primary' if new_time }}" {{ 'disabled' if not new_time }}>
       {{ 'Add %d new time entr%s to Outlook'|format(new_time, 'y' if new_time == 1 else 'ies') if new_time else 'No new time entries to add' }}</button>
   </form>
   <span class="muted small">Downloads a file; open it with Outlook (right-click › Open With › Microsoft Outlook).</span>
+  {% endif %}
 </section>
 
 <div class="grid3">

@@ -21,6 +21,15 @@
       When someone shares a project folder with you, it appears in Dropbox, usually at the top level.
       Either move it into your first folder, or add the folder that contains it as another line here.
     </p>
+    {% if outlook_mac %}
+    <label id="outlook">Outlook calendar for your time <span class="muted small">(legacy Outlook for Mac; leave empty to turn off)</span>
+      <input name="outlook_calendar" value="{{ current.get('outlook_calendar', '') }}" placeholder="SR&amp;ED time"></label>
+    <p class="muted small">Each time entry is written as an event in this calendar while Outlook is open, and
+      updated or removed when you change the entry. Create the calendar first in Outlook: in the Calendar view,
+      right-click your work account in the sidebar, choose <strong>New Calendar</strong> and give it exactly this name.
+      Putting it under your work account (not "On My Computer") makes it appear in Outlook on the web and on your phone.
+      The first time, macOS asks whether to let Terminal control Microsoft Outlook: choose <strong>Allow</strong>.</p>
+    {% endif %}
     <button class="btn primary">Save</button>
   </form>
   {% if version %}

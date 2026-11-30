@@ -277,10 +277,28 @@ Re-exporting the same folder later is fine: emails already recorded are recognis
 Exports that changed in the last two minutes are left until Outlook has finished writing them.
 
 ### Your tracked time into Outlook
-Every time entry (timer, work log, corrections) is kept as a calendar in
+
+**Legacy Outlook for Mac (recommended):** the Mac app writes each time entry straight into a
+calendar in your Outlook, and updates or removes the event when you correct or delete the entry.
+Because the calendar belongs to your work account, it syncs to Outlook on the web and your phone.
+Entries made on the phone are picked up within a few minutes while the Mac app runs.
+1. In Outlook, go to Calendar, right-click your work account in the sidebar, choose **New Calendar**,
+   and name it, e.g. `SR&ED time` (under your work account, not "On My Computer").
+2. In Research Tracker, open **Settings** and enter that exact name under
+   **Outlook calendar for your time**. Save.
+3. The first time, macOS asks whether Terminal may control Microsoft Outlook: choose **Allow**.
+   (If you clicked Don't Allow: System Settings › Privacy & Security › Automation › Terminal ›
+   turn on Microsoft Outlook.)
+
+It syncs every few minutes while Outlook is open (Outlook is never opened for this), and right after
+you log or edit time. The dashboard shows when it last synced, any problem, and a **Sync with
+Outlook now** button. Only events it created itself, in that calendar, are ever changed. This uses
+Outlook's scripting support, which "New Outlook" doesn't have.
+
+**Other ways:** every time entry (timer, work log, corrections) is also kept as a calendar in
 `_Time tracking.ics`, in your first project folder. Both apps update it.
 
-**Automatic, by subscribing (once):**
+**Automatic, by subscribing (once), where your organization allows it:**
 1. In Dropbox, find `_Time tracking.ics`, choose **Share → Copy link**.
 2. In the copied link, change the `dl=0` at the end to `dl=1`.
 3. In Outlook on the web, open **Calendar → Add calendar → Subscribe from web**, paste the

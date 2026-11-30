@@ -74,13 +74,15 @@ def serve(background=False):
     activity.start_background(current_store, os.path.join(HOME, "activity-state.json"))
 
     def keep_feed_current():
-        """Rewrite the Outlook time calendar every few minutes (it only changes when entries change)."""
-        from research_tracker import timecal
+        """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a
+        Mac bring the chosen Outlook calendar up to date (also catches entries made on the phone)."""
+        from research_tracker import outlook, timecal
         while True:
             try:
                 store = current_store()
                 if store:
                     timecal.write_feed(store)
+                    outlook.sync_if_ready(store, settings_mod.load(app.config["SETTINGS_PATH"]).get("outlook_calendar"))
             except Exception:
                 pass
             time.sleep(300)
