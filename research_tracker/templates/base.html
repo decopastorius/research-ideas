@@ -22,7 +22,7 @@
 </header>
 {% if running_timer %}
 <div class="timerbar">
-  <a href="{{ url_for('views.timer_page') }}">⏱ <strong>{{ timer_elapsed }}</strong> · {{ running_timer['title'] }}
+  <a href="{{ url_for('views.timer_page') }}">⏱ <strong id="timer-elapsed" data-started="{{ running_timer['started'] }}">{{ timer_elapsed }}</strong> · {{ running_timer['title'] }}
     {% if running_timer['note'] %}· {{ running_timer['note'] }}{% endif %}
     {% if running_timer['activity'] %}<span class="badge">{{ 'Not SR&ED' if running_timer['activity'] == 'Non-SR&ED' else running_timer['activity'] }}</span>
     {% else %}<span class="badge q">Choose activity</span>{% endif %}</a>
@@ -36,5 +36,33 @@
   {% for msg in get_flashed_messages() %}<div class="flash">{{ msg }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
+<script>
+// Keep the timer bar current: count up every few seconds, and reload when the timer is
+// started, changed or stopped elsewhere (e.g. on the phone), unless you're typing.
+(function () {
+  var el = document.getElementById("timer-elapsed");
+  var shown = el ? el.dataset.started : "";
+  function tick() {
+    if (!el) return;
+    var m = Math.max(0, Math.floor((Date.now() - new Date(el.dataset.started)) / 60000));
+    el.textContent = Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
+  }
+  function typing() {
+    var a = document.activeElement;
+    return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+  }
+  function check() {
+    fetch("{{ url_for('views.timer_json') }}").then(function (r) { return r.json(); }).then(function (d) {
+      var t = d.timer, now = t ? t.started + "|" + (t.activity || "") + "|" + (t.note || "") : "";
+      if (check.last === undefined) { check.last = now; return; }
+      if (now !== check.last && !typing()) location.reload();
+    }).catch(function () {});
+  }
+  tick();
+  setInterval(tick, 5000);
+  check();
+  setInterval(check, 20000);
+})();
+</script>
 </body>
 </html>

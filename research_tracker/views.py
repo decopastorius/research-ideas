@@ -211,6 +211,13 @@ def timer_stop():
     return redirect(url_for("views.dashboard"))
 
 
+@bp.route("/timer.json")
+def timer_json():
+    """The running timer, for the timer bar to keep itself current."""
+    state = running.load(g.store) if g.store.roots else None
+    return {"timer": state}
+
+
 # --------------------------------------------------------------------------- updates
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -583,6 +590,9 @@ def edit_log(key, iid):
             hours = float(f.get("hours", "").strip()) if f.get("hours", "").strip() else None
         except ValueError:
             hours = None
+        times_changed = (start, end) != (entry["start"] or "", entry["end"] or "")
+        if span is not None and times_changed and hours == entry["hours"]:
+            hours = None  # new times, duration left as it was: work it out from the times
         if span is not None and hours is None:
             hours = round(span / 60, 2)
         text = f.get("text", "").strip()

@@ -911,6 +911,8 @@ async function timeEntryView(key, id) {
     const span = minutesBetween(start, end);
     if ((start || end) && span === null) return toast("Enter both a start and an end time, with the end later.", { error: true });
     let hours = f.hours.value === "" ? null : parseFloat(f.hours.value);
+    // New times with the duration left as it was: work the duration out from the times.
+    if (span !== null && (start !== (entry.start || "") || end !== (entry.end || "")) && hours === entry.hours) hours = null;
     if (span !== null && hours === null) hours = Math.round(span / 60 * 100) / 100;
     try {
       const changed = await repo.amendTimeEntry(proj, entry, {

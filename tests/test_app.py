@@ -862,3 +862,21 @@ def test_menu_bar_text():
     assert title == "⏱ 1:23 · Statistical/Mathemati…" and status == "Statins: Cox model" and on
     assert menu_state({**state, "activity": ""}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05 · choose activity"
     assert menu_state({**state, "activity": "Non-SR&ED"}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05 · Not SR&ED"
+
+
+def test_editing_times_recomputes_duration(env):
+    c, root = env
+    key = c.new_project("P")
+    c.post(f"/p/{key}/log", {"text": "Work", "date": "2026-11-10", "start": "13:00", "end": "14:00"})
+    from research_tracker.store import Store
+    s = Store([str(root)])
+    e = sred_mod.work_entries(s.items(s.project(key), "timeline"))[0]
+    assert e["hours"] == 1.0
+    # The form sends the old duration back unchanged with new times: duration follows the times.
+    c.post(f"/p/{key}/timeline/{e['id']}/edit", {"text": "Work", "date": "2026-11-10", "start": "13:00", "end": "15:30", "hours": "1"})
+    e = sred_mod.work_entries(s.items(s.project(key), "timeline"))[0]
+    assert e["hours"] == 2.5 and "hours: 1 → 2.5" in e["history"]
+    # A duration typed by hand (times unchanged) is kept.
+    c.post(f"/p/{key}/timeline/{e['id']}/edit", {"text": "Work", "date": "2026-11-10", "start": "13:00", "end": "15:30", "hours": "2"})
+    assert sred_mod.work_entries(s.items(s.project(key), "timeline"))[0]["hours"] == 2.0
+    assert c.get("/timer.json").get_json() == {"timer": None}
