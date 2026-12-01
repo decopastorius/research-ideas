@@ -38,6 +38,8 @@
       classify, and is added to the project's conversations. Only the date, subject and people are read, never the
       message.</p>
     {% endif %}
+    <p id="adopt"><strong>Existing project folders:</strong> folders in your project folders that aren't tracked yet can be
+      added as projects (nothing in them is moved or changed). <a href="{{ url_for('views.adopt') }}">Add existing folders</a></p>
     <p id="automate"><strong>Log emails with Power Automate (New Outlook):</strong> move an email into a project's Outlook
       folder and it becomes a time entry. <a href="{{ url_for('views.automate') }}">How to set up a flow</a></p>
     <label>Extra folder for Power Automate email files <span class="muted small">(optional: only if your flow writes to
