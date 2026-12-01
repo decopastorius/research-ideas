@@ -20,12 +20,13 @@ Settings.
 """
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import mailimport, outlookmail
 
 FOLDER = "Log email"
-EXTS = (".txt", ".md", "")
+EXTS = (".txt", ".md", ".csv", "")
+BACKFILL_DAYS = 7  # the first list from a scheduled flow: older emails join the conversations without time entries
 FIELDS = ("project", "subject", "from", "to", "cc", "received", "message-id", "moved")
 
 
@@ -88,27 +89,48 @@ def read(path):
         return parse(f.read())
 
 
+def read_all(path):
+    """The emails a file describes: one ("name: value" lines) or a list (a CSV table from a scheduled flow)."""
+    if path.lower().endswith(".csv"):
+        import csv
+        with open(path, encoding="utf-8-sig", errors="replace", newline="") as f:
+            rows = list(csv.DictReader(f))
+        return [{(k or "").strip().lower(): (v or "").strip() for k, v in row.items()} for row in rows]
+    return [read(path)]
+
+
 def log_files(store, proj, files, now=None):
     """Log the emails described by `files` in project `proj`, then delete the files. Returns (emails, entries)."""
-    now_ts = (now or datetime.now()).timestamp()
-    msgs, done = [], []
+    now_ts = datetime.now().timestamp()  # real time: is a file still being synced?
+    msgs, done, listed = [], [], False
     for path in files:
         if not _settled(path, now_ts):
             continue
         try:
-            d = read(path)
-        except OSError:
+            found = read_all(path)
+        except (OSError, ValueError):
             continue
         done.append(path)
-        if not d.get("subject") and not d.get("from"):
-            continue  # not one of ours: leave nothing behind, record nothing
-        moved = _time(d.get("moved")) or datetime.fromtimestamp(os.path.getmtime(path))
-        rec = mailimport._record(d.get("message-id", ""), _time(d.get("received")) or moved, d.get("subject", ""),
-                                 _people(d.get("from")), _people(d.get("to")), _people(d.get("cc")))
-        msgs.append(rec)  # dated when received (the move time only if the email has no date)
+        listed = listed or path.lower().endswith(".csv")
+        for d in found:
+            if not d.get("subject") and not d.get("from"):
+                continue  # not one of ours: record nothing
+            moved = _time(d.get("moved")) or datetime.fromtimestamp(os.path.getmtime(path))
+            rec = mailimport._record(d.get("message-id", ""), _time(d.get("received")) or moved, d.get("subject", ""),
+                                     _people(d.get("from")), _people(d.get("to")), _people(d.get("cc")))
+            msgs.append(rec)  # dated when received (the move time only if the email has no date)
+    when = now or datetime.now()
+    first_list = listed and not mailimport.flag(proj, "listed")
     new = mailimport.record_messages(store, proj, msgs)
     emails = sum(len(v) for v in new.values())
-    entries = outlookmail.log_entries(store, proj, new, now or datetime.now())
+    if first_list:
+        # A scheduled flow's first list holds every email already in the folder: they join the project's
+        # conversations, but only recent ones get time entries (the rest weren't just filed).
+        cutoff = when - timedelta(days=BACKFILL_DAYS)
+        new = {k: [m for m in v if (m["when"] or when) >= cutoff] for k, v in new.items()}
+        new = {k: v for k, v in new.items() if v}
+        mailimport.flag(proj, "listed", True)
+    entries = outlookmail.log_entries(store, proj, new, when)
     for path in done:
         try:
             os.remove(path)
@@ -137,7 +159,8 @@ def scan(store, extra_folder="", now=None):
         by_project = {}
         for path in _files(extra):
             try:
-                key = read(path).get("project", "").strip()
+                rows = read_all(path)
+                key = (rows[0] if rows else {}).get("project", "").strip()
             except OSError:
                 continue
             if key in projects:

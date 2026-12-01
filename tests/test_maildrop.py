@@ -90,3 +90,44 @@ def test_batch_moved_at_once_keeps_each_emails_time(tmp_path, toronto):
     assert work == [("2026-11-20", "08:00", "08:25", "Email: Protocol (2 emails)"),  # 13:10 within 15 min of 13:00
                     ("2026-11-20", "10:00", "10:15", "Email: Protocol"),
                     ("2026-11-24", "14:30", "14:45", "Email: Data access")]
+
+
+def test_scheduled_flow_list(tmp_path, toronto):
+    """A flow that runs every 15 minutes saves the folder's emails as a CSV table; only new ones are logged."""
+    import csv
+    root = tmp_path / "root"
+    root.mkdir()
+    store = Store([str(root)], "Me")
+    key = store.create_project("Maureen", "", "active", "")
+    proj = store.project(key)
+    folder = root / key / "Log email"
+    folder.mkdir()
+    head = ["subject", "from", "to", "cc", "received", "message-id"]
+
+    def write(name, rows):
+        with open(folder / name, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(head)
+            w.writerows(rows)
+        old = time.time() - 60
+        os.utime(folder / name, (old, old))
+
+    old_mail = ["Platelet protocol, draft 1", "Maureen <m@x.org>", "andre@sb.ca", "", "2026-06-01T13:00:00Z", "<old@x>"]
+    recent = ["TTE data", "Maureen <m@x.org>", "andre@sb.ca;joe@x.org", "", "2026-11-28T15:00:00Z", "<recent@x>"]
+    write("20261201-090000.csv", [old_mail, recent])
+    now = datetime(2026, 12, 1, 9, 5)
+    assert maildrop.scan(store, now=now) == (2, 1)  # first list: both join conversations, only the recent one is timed
+    assert os.listdir(folder) == []
+    timed = [t for t in store.items(proj, "timeline") if t.get("source") == "email"]
+    assert [(t["date"], t["start"]) for t in timed] == [("2026-11-28", "10:00")]
+    assert {d["topic"] for d in store.items(proj, "discussions")} == {"Email: Platelet protocol, draft 1", "Email: TTE data"}
+    # Next lists: the same emails again are ignored; an old email moved in now is timed at its received time.
+    moved_in = ["Echo reading", "Joe <joe@x.org>", "andre@sb.ca", "", "2026-03-10T14:00:00Z", "<moved@x>"]
+    write("20261201-091500.csv", [old_mail, recent, moved_in])
+    assert maildrop.scan(store, now=now) == (1, 1)
+    write("20261201-093000.csv", [old_mail, recent, moved_in])
+    assert maildrop.scan(store, now=now) == (0, 0)
+    timed = sorted((t["date"], t["start"]) for t in store.items(proj, "timeline") if t.get("source") == "email")
+    assert timed == [("2026-03-10", "10:00"), ("2026-11-28", "10:00")]
+    write("20261201-094500.csv", [])  # an empty folder: header only
+    assert maildrop.scan(store, now=now) == (0, 0) and os.listdir(folder) == []

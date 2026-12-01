@@ -158,6 +158,17 @@ def _registry(proj):
         return path, {}
 
 
+def flag(proj, name, value=None):
+    """Read (value None) or set a small flag kept with the project's email registry."""
+    reg_path, reg = _registry(proj)
+    if value is None:
+        return reg.get("flags", {}).get(name)
+    reg.setdefault("flags", {})[name] = value
+    os.makedirs(os.path.dirname(reg_path), exist_ok=True)
+    write_atomic(reg_path, json.dumps(reg, indent=1))
+    return value
+
+
 def known_ids(proj):
     """Message-IDs already recorded in this project."""
     return set(_registry(proj)[1].get("messages", []))
@@ -197,7 +208,7 @@ def record_messages(store, proj, messages):
             })
             threads[key] = did
     os.makedirs(os.path.dirname(reg_path), exist_ok=True)
-    write_atomic(reg_path, json.dumps({"messages": sorted(seen), "threads": threads}, indent=1))
+    write_atomic(reg_path, json.dumps({**reg, "messages": sorted(seen), "threads": threads}, indent=1))
     return new
 
 

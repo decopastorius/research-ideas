@@ -19,30 +19,48 @@
   </form>
 
   {% if project %}
+  <p>The flow runs every 15 minutes, lists the emails in the project's Outlook folder and saves the list (date,
+    subject and people only) to Dropbox. Research Tracker logs the ones it hasn't seen. (A flow that waits for "a new
+    email arrives" doesn't work here: it ignores emails you move, because they arrived earlier.)</p>
   <ol>
     <li>Open <a href="https://make.powerautomate.com" target="_blank" rel="noopener">make.powerautomate.com</a> (work account),
-      then <strong>Create › Automated cloud flow</strong>. Name it <em>RT {{ project['title'] }}</em>, choose the trigger
-      <strong>When a new email arrives (V3)</strong> (Office 365 Outlook), and click <strong>Create</strong>.</li>
-    <li>In the trigger, set <strong>Folder</strong> to the project's Outlook folder (e.g. <em>Inbox › 1 Projects ›
-      {{ project['title'] }}</em>).</li>
-    <li>Add an action: <strong>Create file</strong> (<strong>Dropbox</strong>). Sign in to Dropbox when asked. Then fill in:
+      <strong>+ Create › Scheduled cloud flow</strong>. Name it <em>RT {{ project['title'] }}</em>, set
+      <strong>Repeat every 15 Minute</strong>, and click <strong>Create</strong>.</li>
+    <li><strong>+ › Add an action › Get emails (V3)</strong> (Office 365 Outlook). <strong>Folder:</strong> click the folder
+      icon and click through Inbox › 1 Projects › the project's folder (if it says "Not connected", use
+      <em>Change connection</em> and sign in). Under <strong>Advanced parameters › Show all</strong>, set
+      <strong>Fetch Only Unread Messages: No</strong>, <strong>Include Attachments: No</strong>, <strong>Top: 250</strong>.</li>
+    <li><strong>+ › Add an action › Create CSV table</strong> (Data Operation). <strong>From:</strong> pick
+      <em>value</em> (or "Response") from Get emails in the dynamic content list (lightning icon).
+      <strong>Columns: Custom</strong>, then add these six rows. Type the header; for the value, click
+      <strong>fx</strong>, paste the expression, and click <strong>Add</strong>:
+      <table class="small">
+        <tr><th>Header</th><th>Value (expression)</th></tr>
+        {% for h, v in [("subject", "item()?['subject']"), ("from", "item()?['from']"), ("to", "item()?['toRecipients']"),
+                        ("cc", "item()?['ccRecipients']"), ("received", "item()?['receivedDateTime']"),
+                        ("message-id", "item()?['internetMessageId']")] %}
+        <tr><td><code>{{ h }}</code></td><td><code>{{ v }}</code></td></tr>
+        {% endfor %}
+      </table></li>
+    <li><strong>+ › Add an action › Create file</strong> (Dropbox; sign in when asked).
       <ul>
-        <li><strong>Folder Path:</strong> {% if dropbox %}<code class="copy">{{ dropbox }}</code>{% else %}
+        <li><strong>Folder Path:</strong> {% if dropbox %}<code>{{ dropbox }}</code>{% else %}
           the project's <code>Log email</code> folder as Dropbox shows it (on this Mac: <code>{{ folder }}</code>){% endif %}</li>
-        <li><strong>File Name:</strong> <code class="copy">{{ file_name }}</code></li>
-        <li><strong>File Content:</strong> paste this (the <code>@{…}</code> parts turn into the email's details):
-          <textarea readonly rows="7" class="small copy-area" style="width:100%;font-family:ui-monospace,monospace">{{ content }}</textarea>
-          <button type="button" class="btn small" data-copy>Copy file content</button></li>
+        <li><strong>File Name:</strong> <code>@{utcNow('yyyyMMdd-HHmmss')}.csv</code></li>
+        <li><strong>File Content:</strong> pick <em>Output</em> from Create CSV table (lightning icon).</li>
       </ul></li>
-    <li><strong>Save</strong>. Then test: move an email into the project's Outlook folder. Within a minute or two a file
-      appears in <code>Log email</code>, and Research Tracker turns it into a time entry (or press the button below).</li>
-    <li>If saving says the flow breaks a <strong>data policy</strong> (your organization may not allow Outlook and Dropbox in
-      one flow), use <strong>Create file (OneDrive for Business)</strong> instead, into a folder such as
-      <code>Research Tracker emails</code>, add the line <code>project: {{ project['key'] }}</code> at the top of the File
-      Content, and enter that folder's location on this Mac under Settings › <em>Extra folder for Power Automate email
-      files</em>.{% if extra %} (Currently: <code>{{ extra }}</code>.){% endif %}</li>
-    <li>For another project: on the flow's page choose <strong>Save As</strong>, open the copy, and change the trigger's
-      <strong>Folder</strong> and the <strong>Folder Path</strong> (or the <code>project:</code> line). Then turn the copy on.</li>
+    <li><strong>Save</strong> (it may be hidden under a banner at the top). To try it now: <strong>Test › Manually ›
+      Test</strong> runs it once straight away.</li>
+    <li>The first list holds every email already in the folder: they're all added to the project's conversations, but
+      only those received in the last 7 days get time entries. After that, every email you move in gets one, at its
+      received time.</li>
+    <li>If saving reports a <strong>data policy</strong> problem, use <strong>Create file (OneDrive for Business)</strong>
+      into a folder such as <code>Research Tracker emails</code>, add a seventh column <code>project</code> with the value
+      <code>'{{ project['key'] }}'</code>, and enter that folder's location on this Mac in Settings › <em>Extra folder
+      for Power Automate email files</em>.{% if extra %} (Currently: <code>{{ extra }}</code>.){% endif %}</li>
+    <li>For another project: on the flow's page choose <strong>Save As</strong>, open the copy, change the
+      <strong>Folder</strong> in Get emails and the <strong>Folder Path</strong> in Create file, save, and
+      <strong>Turn on</strong>.</li>
   </ol>
   <form method="post" action="{{ url_for('views.automate_check') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
