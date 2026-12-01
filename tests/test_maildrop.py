@@ -174,5 +174,5 @@ def test_topics():
     assert classify("Inclusion criteria for the target trial") == ("Methods", "Study Design")
     assert classify("REB amendment") == ("Ethics and admin", "Non-SR&ED")
     assert classify("Data extraction from CLIF") == ("Data", "Data Collection")
-    assert classify("Hello", "Can we meet on Zoom next week?") == ("Meeting", "")
-    assert classify("Hi") == ("", "")
+    assert classify("Hello", "Can we meet on Zoom next week?") == ("Meeting", "Study Design")
+    assert classify("Hi") == ("Planning/Methods", "Study Design")  # nothing to go on

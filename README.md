@@ -325,7 +325,8 @@ one flow, the page explains the OneDrive alternative.
 **Every email in the folder counts.** Each gets a time entry (old emails included, each only once),
 and a suggested topic (Planning, Methods, Data, Analysis, Results, Conclusions, Manuscript, Ethics
 and admin, Meeting) with the matching SR&ED activity filled in, from the subject and, if the flow
-sends it, the first lines of the email. Check it, as with any entry: CRA treats manuscript writing
+sends it, the first lines of the email (Planning/Methods, i.e. Study Design, when nothing points
+elsewhere). Check it, as with any entry: CRA treats manuscript writing
 and administration as not SR&ED, so those are suggested as Not SR&ED. The suggestion uses simple
 keyword rules on this computer; the email text is never stored.
 

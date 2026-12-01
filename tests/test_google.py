@@ -67,7 +67,7 @@ def test_forwarded_emails_and_calendar(tmp_path, toronto):
     assert fake.calendar["name"] == "SR&ED time"
     study = events["Ketamine safety: Study Design (1.5 h)"]
     assert study["start"].endswith("T14:00:00Z") and study["end"].endswith("T15:30:00Z") and not study["all_day"]
-    assert any(t.startswith("Ketamine safety: Work (0.25 h)") for t in events)
+    assert any(t.startswith("Ketamine safety: ") and t.endswith("(0.25 h)") for t in events)
     # Next time: nothing new, calendar unchanged -> not sent again.
     n = len(fake.calls)
     r = google.sync(store, "https://script.google.com/macros/s/X/exec", "K", state, call=fake)

@@ -37,17 +37,20 @@ TOPICS = [
     ("Ethics and admin", NON_SRED,
      r"\breb\b|\birb\b|ethics|ética|comitê|amendment|emenda|consent|approval|aprovação|renewal|annual review|"
      r"contract|contrato|agreement|invoice|budget|orçamento|reimburse|grant|funding|financiamento|award|report due"),
-    ("Meeting", "",
+    ("Meeting", "Study Design",
      r"meeting|reunião|agenda|pauta|minutes|ata\b|call\b|zoom|teams|catch[- ]up|schedul|agendar|availability|"
      r"disponibilidade|doodle|invitation|convite"),
 ]
 _COMPILED = [(t, a, re.compile(k, re.I)) for t, a, k in TOPICS]
 
 
+DEFAULT = ("Planning/Methods", "Study Design")  # when nothing matches
+
+
 def classify(subject, text=""):
-    """(topic, SR&ED activity) for an email, or ("", "") if nothing matches. The subject counts most."""
+    """(topic, SR&ED activity) for an email; DEFAULT if nothing matches. The subject counts most."""
     subject = re.sub(r"^\s*((re|fw|fwd|res|enc|tr)\s*:\s*)+", "", subject or "", flags=re.I)
-    best, best_score = ("", ""), 0
+    best, best_score = DEFAULT, 0
     for topic, activity, rx in _COMPILED:
         score = 3 * len(rx.findall(subject)) + len(rx.findall((text or "")[:600]))
         if score > best_score:
