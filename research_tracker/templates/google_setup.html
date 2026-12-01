@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Connect Gmail · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Connect Gmail and Google Calendar</h1>
+  <p>A small script in your own Google account lets Research Tracker:</p>
+  <ul>
+    <li><strong>log emails you forward:</strong> forward an email (from Outlook, on any device) to
+      <code>you+<em>project-folder-name</em>@gmail.com</code>; it becomes a 15-minute time entry and joins the
+      project's conversations. Only the date, subject and people are passed on, never the message text.</li>
+    <li><strong>show your time in a calendar:</strong> your time entries go into a Google calendar called
+      <em>SR&amp;ED time</em>. Add your Gmail account to Outlook (Settings › Accounts) and it appears there.</li>
+  </ul>
+
+  <h2>Set it up once (about 5 minutes)</h2>
+  <ol>
+    <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com › New project</a>,
+      signed in to your Gmail account. Name it <em>Research Tracker</em>.</li>
+    <li>Delete what's in the editor, then paste the script below (<button type="button" class="btn small" id="copy">Copy script</button>)
+      and click <strong>Save</strong> (the disk icon).</li>
+    <li>Click <strong>Deploy › New deployment</strong>. Click the gear next to "Select type" and choose <strong>Web app</strong>.
+      Set <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, then <strong>Deploy</strong>.</li>
+    <li>Google asks you to authorize it: choose your account. If it says "Google hasn't verified this app", click
+      <strong>Advanced › Go to Research Tracker (unsafe)</strong>; it's your own script. Allow access.</li>
+    <li>Copy the <strong>Web app URL</strong> it shows and paste it here:</li>
+  </ol>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Web app URL <input name="google_url" value="{{ url }}" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <button class="btn primary">Save and test</button>
+  </form>
+  <p class="muted small">"Anyone" only means the address works without a Google sign-in: every request must carry the
+    key written into your copy of the script, which only this computer has. Don't share the script or the URL.
+    If you change the script later, use <strong>Deploy › Manage deployments › Edit › New version</strong> so the URL stays the same.</p>
+
+  <h2>The script</h2>
+  <textarea id="script" rows="12" readonly class="small" style="width:100%;font-family:ui-monospace,monospace">{{ script }}</textarea>
+</section>
+<script>
+document.getElementById("copy").addEventListener("click", async (e) => {
+  const t = document.getElementById("script");
+  try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand("copy"); }
+  e.target.textContent = "Copied";
+});
+</script>
+{% endblock %}

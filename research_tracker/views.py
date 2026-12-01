@@ -7,7 +7,7 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import inbox, mailimport, outlook, outlookmail, ris, template, timecal
+from . import google, inbox, mailimport, outlook, outlookmail, ris, template, timecal
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -113,6 +113,7 @@ def refresh_after_change(response):
             except OSError:
                 pass
             outlook.sync_soon(g.store, g.settings.get("outlook_calendar"))
+            google.sync_soon(g.store, g.settings.get("google_url"), g.settings.get("google_key"))
     return response
 
 
@@ -303,6 +304,62 @@ def outlook_sync():
     return redirect(url_for("views.dashboard") + "#outlook")
 
 
+# --------------------------------------------------------------------------- Gmail and Google Calendar
+
+def _google_key():
+    """This computer's key for your Google script, made the first time it's needed."""
+    path = current_app.config["SETTINGS_PATH"]
+    current = settings_mod.load(path)
+    if not current.get("google_key"):
+        current["google_key"] = google.new_key()
+        settings_mod.save(path, current)
+    return current["google_key"]
+
+
+@bp.route("/google/setup", methods=("GET", "POST"))
+def google_setup():
+    key = _google_key()
+    if request.method == "POST":
+        url = request.form.get("google_url", "").strip()
+        path = current_app.config["SETTINGS_PATH"]
+        current = settings_mod.load(path)
+        if url and not url.startswith("https://script.google.com/"):
+            flash("That isn't a Google Apps Script web app address (it starts with https://script.google.com/).")
+            return redirect(url_for("views.google_setup"))
+        current["google_url"] = url
+        settings_mod.save(path, current)
+        if not url:
+            flash("Google connection turned off.")
+            return redirect(url_for("views.settings"))
+        try:
+            hello = google._call(url, key, "hello", timeout=60)
+            state = google.load_state()
+            state["address"] = hello.get("address", "")
+            google.save_state(state)
+            flash(f"Connected to Google ({hello.get('address', '')}). Forwarded emails and the calendar now sync "
+                  "every few minutes.")
+            google.sync_soon(g.store, url, key)
+            return redirect(url_for("views.dashboard") + "#outlook")
+        except google.GoogleError as e:
+            flash(str(e))
+            return redirect(url_for("views.google_setup"))
+    return render_template("google_setup.html", script=google.script_text(key), url=g.settings.get("google_url", ""))
+
+
+@bp.route("/google/sync", methods=("POST",))
+def google_sync():
+    if not g.settings.get("google_url"):
+        flash("Set up the Google connection first.")
+        return redirect(url_for("views.google_setup"))
+    r = google.sync(g.store, g.settings["google_url"], g.settings.get("google_key"))
+    if r and r["error"]:
+        flash(r["error"])
+    elif r:
+        flash(f"Google: {r['entries']} new time entr{'y' if r['entries'] == 1 else 'ies'} from {r['emails']} forwarded "
+              f"email{'' if r['emails'] == 1 else 's'}" + (f"; calendar: {r['calendar']}." if r["calendar"] else "; calendar up to date."))
+    return redirect(url_for("views.dashboard") + "#outlook")
+
+
 # --------------------------------------------------------------------------- settings
 
 @bp.route("/settings", methods=("GET", "POST"))
@@ -328,13 +385,16 @@ def settings():
                 flash(e)
             current = {"name": name, "roots": roots, "delete_imported_email": bool(request.form.get("delete_imported_email")),
                        "outlook_calendar": request.form.get("outlook_calendar", "").strip(),
-                       "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip()}
+                       "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip(),
+                       "google_url": current.get("google_url", ""), "google_key": current.get("google_key", "")}
         else:
-            settings_mod.save(path, {"name": name, "roots": roots,
-                                     "delete_imported_email": bool(request.form.get("delete_imported_email")),
-                                     "outlook_calendar": request.form.get("outlook_calendar", "").strip(),
-                                     "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip()})
-            outlook.sync_soon(g.store, request.form.get("outlook_calendar", ""))
+            saved = {**current, "name": name, "roots": roots,
+                     "delete_imported_email": bool(request.form.get("delete_imported_email")),
+                     "outlook_calendar": request.form.get("outlook_calendar", "").strip(),
+                     "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip()}
+            settings_mod.save(path, saved)
+            outlook.sync_soon(g.store, saved["outlook_calendar"])
+            google.sync_soon(g.store, saved["google_url"], saved["google_key"])
             inbox.ensure_inbox(roots[0])
             flash("Settings saved.")
             return redirect(url_for("views.dashboard"))
@@ -420,6 +480,8 @@ def dashboard():
         outlook_mac=outlook.available(), outlook_calendar=g.settings.get("outlook_calendar", ""),
         outlook_last=outlook.last_result() if outlook.available() else None,
         outlook_mail=g.settings.get("outlook_mail_folder", ""),
+        google_on=bool(g.settings.get("google_url")), google_last=google.last_result(),
+        google_example=google.address_for(google.load_state(), projects[0]) if projects else "",
         outlook_mail_last=outlookmail.last_result() if outlook.available() else None,
         unlogged=[{"project": p, "session": s, "times": file_activity.suggested_times(s), "text": file_activity.describe(s)}
                   for p in projects if p["writable"] for s in file_activity.unlogged(store, p)],
@@ -484,6 +546,7 @@ def project(key):
         today=today(), conflicts=g.store.conflicts(proj), activities=ALL_ACTIVITIES,
         sred_panel=sred_panel(proj, sections, timeline) if proj["sred"] else None,
         template_missing=template.missing(g.store, proj) if proj["writable"] else [],
+        forward_to=google.address_for(google.load_state(), proj) if g.settings.get("google_url") else "",
         broken_links=broken_links(proj),
     )
 

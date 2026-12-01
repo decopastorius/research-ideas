@@ -307,6 +307,25 @@ organised by line.
 Re-exporting the same folder later is fine: emails already recorded are recognised and skipped.
 Exports that changed in the last two minutes are left until Outlook has finished writing them.
 
+### Gmail and Google Calendar (works with New Outlook)
+New Outlook for Mac can't be automated, so emails and your time calendar go through Gmail instead,
+using a small script in your own Google account. Set it up once from **Settings › Gmail and Google
+Calendar › Set up** (about 5 minutes; the page walks you through it and gives you the script with
+your key filled in).
+
+- **Log an email:** forward it, from Outlook on any device, to `you+<project folder name>@gmail.com`
+  (each project's page shows its address; save them as contacts). Within about 5 minutes it becomes
+  a 15-minute time entry ending when you forwarded it (emails forwarded together in one conversation
+  make one entry) and joins the project's Discussions, with the original sender, recipients, date
+  and subject read from the forwarded email's header lines. The message text is never passed on.
+  In Gmail the email is archived under the label "Research Tracker".
+- **Your time in a calendar:** your time entries from the last 60 days are kept in a Google calendar
+  called *SR&ED time*, updated within minutes when you log or correct time. Add your Gmail account to
+  New Outlook (Settings › Accounts) to see it in Outlook, on the Mac, the web and your phone.
+
+The script answers only requests carrying the key in your copy of it, which only this computer has.
+Its address and key stay in this computer's settings, outside Dropbox. Don't share either.
+
 ### Log an email as time (legacy Outlook for Mac)
 1. Pick a mail folder in your work account to hold the logging folders: an existing one such as
    `Inbox/1 Projects`, or a new one.

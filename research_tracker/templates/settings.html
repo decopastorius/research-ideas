@@ -38,6 +38,9 @@
       classify, and is added to the project's conversations. Only the date, subject and people are read, never the
       message.</p>
     {% endif %}
+    <p id="google"><strong>Gmail and Google Calendar:</strong>
+      {% if current.get('google_url') %}connected. <a href="{{ url_for('views.google_setup') }}">Change</a>{% else %}
+      log emails by forwarding them, and see your time in a calendar. <a href="{{ url_for('views.google_setup') }}">Set up</a>{% endif %}</p>
     <button class="btn primary">Save</button>
   </form>
   {% if version %}

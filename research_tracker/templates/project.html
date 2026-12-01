@@ -41,6 +41,7 @@
     {% for key in order %}<a href="#{{ key }}">{{ entities[key].plural }} <span class="muted">{{ sections[key]|length }}</span></a>{% endfor %}
     <a href="#recent">Timeline</a>
     <p class="muted small folder">Folder:<br><code>{{ project['path'] }}</code></p>
+    {% if forward_to %}<p class="small">Log an email: forward it to<br><code>{{ forward_to }}</code></p>{% endif %}
     {% for l in broken_links %}
     <p class="small"><code>{{ l.name }}</code> links to <code>{{ l.target }}</code>, which doesn't exist yet: create the
       repository there (see TODO.md).</p>

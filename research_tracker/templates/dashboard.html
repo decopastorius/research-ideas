@@ -104,6 +104,19 @@
 
 <section class="card outlook" id="outlook">
   <h2>Your time in Outlook</h2>
+  {% if google_on %}
+  <p class="muted small">Gmail and Google Calendar are connected: forwarded emails become time entries, and your time is
+    in the <strong>SR&amp;ED time</strong> Google calendar.{% if google_example %} Forward e.g. to <code>{{ google_example }}</code>.{% endif %}
+    {% if google_last %}Last synced {{ google_last['at'].replace('T', ' ')[:16] }}{% if not google_last['error'] %}: all good.{% endif %}{% endif %}</p>
+  {% if google_last and google_last['error'] %}<p class="small" style="color: var(--danger)">{{ google_last['error'] }}</p>{% endif %}
+  <form method="post" action="{{ url_for('views.google_sync') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn">Sync with Google now</button>
+  </form>
+  {% else %}
+  <p class="small">Using New Outlook? <a href="{{ url_for('views.google_setup') }}">Connect Gmail</a> to log emails by
+    forwarding them and to see your time in a calendar.</p>
+  {% endif %}
   {% if outlook_mac and outlook_mail %}
   <p class="muted small">Emails moved into a project's subfolder of <strong>{{ outlook_mail }}</strong> in Outlook become time entries.
     {% if outlook_mail_last %}Last checked {{ outlook_mail_last['at'].replace('T', ' ')[:16] }}{% if not outlook_mail_last['error'] %}: all good.{% endif %}{% endif %}</p>

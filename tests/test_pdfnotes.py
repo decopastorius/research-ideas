@@ -57,9 +57,7 @@ def setup(tmp_path, lab=True):
     return store, store.project(key), root / key
 
 
-def test_notes_copied_once_to_the_days_lab_notebook(tmp_path, monkeypatch):
-    monkeypatch.setenv("TZ", "America/Toronto")
-    time.tzset()
+def test_notes_copied_once_to_the_days_lab_notebook(tmp_path, toronto):
     store, proj, p = setup(tmp_path)
     pdf = p / "02_literature" / "Amer 2021.pdf"
     h, start, width = make_pdf(pdf)

@@ -22,7 +22,9 @@ def load(path):
             # Outlook for Mac calendar that time entries are written into ("" = off).
             "outlook_calendar": data.get("outlook_calendar", ""),
             # Outlook for Mac mail folder whose project subfolders are logged as time ("" = off).
-            "outlook_mail_folder": data.get("outlook_mail_folder", "")}
+            "outlook_mail_folder": data.get("outlook_mail_folder", ""),
+            # Gmail / Google Calendar through your own Google script (google/ResearchTracker.gs)
+            "google_url": data.get("google_url", ""), "google_key": data.get("google_key", "")}
 
 
 def save(path, data):
