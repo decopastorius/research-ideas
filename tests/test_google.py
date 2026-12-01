@@ -58,8 +58,8 @@ def test_forwarded_emails_and_calendar(tmp_path, toronto):
     assert first["text"].startswith("Email: Liver labs\nWith: Maria Silva") and first["end"] == "09:20"
     undated = work[f"{fwd:%Y-%m-%d %H:%M}"]  # no date in the forwarded header: when it was forwarded
     assert undated["text"].startswith("Email: Budget") and undated["hours"] == 0.25
-    disc = store.items(proj, "discussions")[0]
-    assert disc["topic"] == "Email: Liver labs" and "2026-12-01 09:05 · From: Maria Silva" in disc["summary"]
+    disc = next(d for d in store.items(proj, "discussions") if d["topic"] == "Email: Liver labs")
+    assert "2026-12-01 09:05 · From: Maria Silva" in disc["summary"]
     assert mailimport.known_ids(proj) == {"<a@x>", "<b@x>"}
     assert google.address_for(google.load_state(state), proj) == f"andre+{key}@gmail.com"
     # The calendar gets every time entry, in UTC.
