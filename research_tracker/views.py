@@ -514,6 +514,12 @@ def dashboard():
                         sred.generate(store, p, y)  # only writes documents whose content changed
                     except ImportError:
                         break  # Word/PDF libraries not installed yet
+                    except Exception:  # a document problem must never stop the dashboard
+                        import traceback
+                        traceback.print_exc()
+                        flash(f"{p['title']}: the {y} SR&ED documents couldn't be updated (details in the log). "
+                              "Your records are fine.")
+                        break
         try:
             timecal.write_feed(store)
         except OSError:

@@ -62,6 +62,23 @@ def create_app(test_config=None):
         return ("Dropbox wouldn't let Research Tracker save this change. You probably have view-only "
                 "access to this project's folder.", 403)
 
+    @app.errorhandler(500)
+    def server_error(exc):
+        """Show what went wrong (this app only answers this computer), so it can be reported and fixed."""
+        import html
+        import traceback
+        original = getattr(exc, "original_exception", None) or exc
+        detail = "".join(traceback.format_exception(type(original), original, original.__traceback__))
+        print(detail, flush=True)  # also into ~/.research-tracker/log.txt for the background copy
+        version = app.config.get("LOADED_VERSION", "")[:7]
+        return (f"<!doctype html><meta charset='utf-8'><title>Something went wrong</title>"
+                f"<body style='font-family:system-ui;max-width:52rem;margin:2rem auto;padding:0 1rem'>"
+                f"<h1>Something went wrong</h1><p>Research Tracker hit an error on <code>{html.escape(request.path)}</code>"
+                f" (version {html.escape(version)}). Copy the text below to report it. "
+                f"<a href='/'>Back to the dashboard</a> · <a href='/settings#update'>Check for updates</a></p>"
+                f"<pre style='white-space:pre-wrap;background:#f4f4f4;padding:1rem;border-radius:6px'>{html.escape(detail[-6000:])}</pre>",
+                500)
+
     from . import views
     app.register_blueprint(views.bp)
     return app

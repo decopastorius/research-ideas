@@ -905,3 +905,38 @@ def test_backdated_start(env):
     n = len(s.items(proj, "timeline"))
     c.post(f"/p/{key}/edit", {"title": "Old cohort", "status": "active", "started": "2023-09-15"})
     assert len(s.items(s.project(key), "timeline")) == n
+
+
+def test_errors_show_their_details(env):
+    c, root = env
+    from research_tracker import views
+    app = c.c.application
+    app.config["PROPAGATE_EXCEPTIONS"] = False
+
+    @app.route("/_boom")
+    def boom():
+        raise ValueError("something specific broke")
+    r = c.get("/_boom")
+    assert r.status_code == 500 and "something specific broke" in r.get_data(as_text=True)
+
+
+def test_sred_pdf_with_a_very_long_entry(tmp_path):
+    """A time entry with a very long description (e.g. many emails folded in) still fits in the PDF."""
+    from research_tracker.store import Store
+    root = tmp_path / "root"
+    root.mkdir()
+    store = Store([str(root)], "Me")
+    key = store.create_project("P", "", "active", "")
+    proj = store.project(key)
+    store.update_project(proj, sred=True)
+    proj = store.project(key)
+    long_text = "Drafted protocol\n" + "\n".join(f"- Email 09:{i % 60:02d}: Subject number {i} (with Maureen; topic Methods)"
+                                                for i in range(400))
+    store.log(proj, long_text, kind="work", auto=False, when="2026-11-10", hours=8, start="08:00", end="16:00",
+              activity="Study Design")
+    written = sred_mod.generate(store, proj, 2026)
+    assert any("273 Project records" in w for w in written)
+    from docx import Document
+    doc = Document(str(root / key / "SR&ED" / "2026" / "273 Project records 2026.docx"))
+    cells = " ".join(cl.text for t in doc.tables for r in t.rows for cl in r.cells)
+    assert "Subject number 399" in cells  # the Word version keeps everything

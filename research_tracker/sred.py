@@ -219,12 +219,26 @@ def to_pdf(doc, path):
                 for row in rows:
                     r = t.row()
                     for text in row:
-                        r.cell(pdf_text(text))
+                        r.cell(pdf_text(_fit_cell(text)))
             pdf.ln(3)
     pdf.output(path)
 
 
 # --------------------------------------------------------------------------- helpers
+
+PDF_CELL_LINES = 12     # a table row must fit on one PDF page, even in a narrow column
+PDF_CELL_CHARS = 500
+
+
+def _fit_cell(text):
+    """Shorten very long table cells in the PDF (the Word version keeps the full text)."""
+    text = str(text or "")
+    lines = text.splitlines()
+    if len(lines) <= PDF_CELL_LINES and len(text) <= PDF_CELL_CHARS:
+        return text
+    short = "\n".join(lines[:PDF_CELL_LINES])[:PDF_CELL_CHARS].rstrip()
+    return short + "\n... (shortened here; the Word version has the full text)"
+
 
 def safe_name(text, n=60):
     text = re.sub(r'[\\/:*?"<>|\n\r\t]+', "-", str(text)).strip(" .-")
