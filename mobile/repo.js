@@ -346,7 +346,10 @@ export class Repo {
     }
     const body = Object.fromEntries(SCHEMA.project_fields.map((f) => [f.name, sections[f.name] || ""]));
     const sred = ["yes", "true", "1"].includes(String(meta.sred || "").toLowerCase());
-    return { ...ref, ...body, meta, title: meta.title || ref.key, status, tags: meta.tags || "", sred, updated };
+    const created = meta.created || "";
+    // started: when the project began (you can set it earlier); created: when it was added to the app.
+    return { ...ref, ...body, meta, title: meta.title || ref.key, status, tags: meta.tags || "", sred, updated,
+      created, started: (meta.started || created).slice(0, 10) };
   }
 
   async createProject({ title, summary = "", status = "seed", tags = "" }) {

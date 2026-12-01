@@ -24,7 +24,9 @@ def load(path):
             # Outlook for Mac mail folder whose project subfolders are logged as time ("" = off).
             "outlook_mail_folder": data.get("outlook_mail_folder", ""),
             # Gmail / Google Calendar through your own Google script (google/ResearchTracker.gs)
-            "google_url": data.get("google_url", ""), "google_key": data.get("google_key", "")}
+            "google_url": data.get("google_url", ""), "google_key": data.get("google_key", ""),
+            # Optional: a synced folder (e.g. OneDrive) where a Power Automate flow writes email files
+            "maildrop_folder": data.get("maildrop_folder", "")}
 
 
 def save(path, data):

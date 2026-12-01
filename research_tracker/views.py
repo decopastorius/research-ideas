@@ -7,7 +7,7 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import google, inbox, mailimport, outlook, outlookmail, ris, template, timecal
+from . import google, inbox, maildrop, mailimport, outlook, outlookmail, ris, template, timecal
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -304,6 +304,45 @@ def outlook_sync():
     return redirect(url_for("views.dashboard") + "#outlook")
 
 
+# --------------------------------------------------------------------------- Power Automate (New Outlook)
+
+FLOW_CONTENT = """subject: @{triggerOutputs()?['body/subject']}
+from: @{triggerOutputs()?['body/from']}
+to: @{triggerOutputs()?['body/toRecipients']}
+cc: @{triggerOutputs()?['body/ccRecipients']}
+received: @{triggerOutputs()?['body/receivedDateTime']}
+message-id: @{triggerOutputs()?['body/internetMessageId']}
+moved: @{utcNow()}"""
+
+
+def dropbox_path(local):
+    """A local folder's path as Dropbox shows it (/Projetos/Current/...), if it's inside Dropbox."""
+    for box in settings_mod.find_dropbox():
+        if local == box or local.startswith(box.rstrip(os.sep) + os.sep):
+            return "/" + os.path.relpath(local, box).replace(os.sep, "/")
+    return ""
+
+
+@bp.route("/automate")
+def automate():
+    projects = sorted((p for p in g.store.projects() if p["status"] in outlookmail.ACTIVE), key=lambda p: p["title"].lower())
+    key = request.args.get("project") or (projects[0]["key"] if projects else "")
+    proj = g.store.project(key) if key else None
+    folder = os.path.join(proj["path"], maildrop.FOLDER) if proj else ""
+    return render_template("automate.html", projects=projects, project=proj, folder=folder,
+                           dropbox=dropbox_path(folder) if folder else "", content=FLOW_CONTENT,
+                           file_name="@{utcNow('yyyyMMdd-HHmmss-fff')}.txt",
+                           extra=g.settings.get("maildrop_folder", ""))
+
+
+@bp.route("/automate/check", methods=("POST",))
+def automate_check():
+    emails, entries = maildrop.scan(g.store, g.settings.get("maildrop_folder"))
+    flash(f"{entries} new time entr{'y' if entries == 1 else 'ies'} from {emails} email{'' if emails == 1 else 's'}."
+          if emails else "No new emails from Power Automate yet (a flow's file can take a minute to sync).")
+    return redirect(request.form.get("back") or url_for("views.dashboard"))
+
+
 # --------------------------------------------------------------------------- Gmail and Google Calendar
 
 def _google_key():
@@ -391,7 +430,8 @@ def settings():
             saved = {**current, "name": name, "roots": roots,
                      "delete_imported_email": bool(request.form.get("delete_imported_email")),
                      "outlook_calendar": request.form.get("outlook_calendar", "").strip(),
-                     "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip()}
+                     "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip(),
+                     "maildrop_folder": request.form.get("maildrop_folder", "").strip()}
             settings_mod.save(path, saved)
             outlook.sync_soon(g.store, saved["outlook_calendar"])
             google.sync_soon(g.store, saved["google_url"], saved["google_key"])
@@ -517,7 +557,11 @@ def new_project():
         else:
             key = g.store.create_project(title, summary, status, tags)
             proj = g.store.project(key)
-            g.store.update_project(proj, **project_extra_values())
+            extra = project_extra_values()
+            started = request.form.get("started", "").strip()
+            if started and DATE_RE.match(started) and started != today():
+                extra["started"] = started
+            g.store.update_project(proj, **extra)
             proj = g.store.project(key)
             g.store.log(proj, f"Project created ({status})", "milestone")
             try:
@@ -528,7 +572,7 @@ def new_project():
             consume_note()
             refresh_overview(proj)
             return redirect(url_for("views.project", key=key))
-    return render_template("project_form.html", project=None, statuses=PROJECT_STATUSES,
+    return render_template("project_form.html", project=None, statuses=PROJECT_STATUSES, today=today(),
                            root=g.store.roots[0], extra_fields=PROJECT_FIELDS[1:])
 
 
@@ -600,11 +644,18 @@ def edit_project(key):
         if not title:
             flash("Title is required.")
         else:
-            g.store.update_project(proj, title=title, summary=summary, status=status, tags=tags, **project_extra_values())
+            started = request.form.get("started", "").strip()
+            extra = project_extra_values()
+            if started and DATE_RE.match(started) and started != proj["started"]:
+                extra["started"] = started
+            g.store.update_project(proj, title=title, summary=summary, status=status, tags=tags, **extra)
             if status != proj["status"]:
                 g.store.log(proj, f"Stage changed: {proj['status']} → {status}", "milestone")
+            if "started" in extra:
+                g.store.log(proj, f"Start date set to {started} (was {proj['started']})", "milestone")
             return redirect(url_for("views.project", key=key))
-    return render_template("project_form.html", project=proj, statuses=PROJECT_STATUSES, extra_fields=PROJECT_FIELDS[1:])
+    return render_template("project_form.html", project=proj, statuses=PROJECT_STATUSES, extra_fields=PROJECT_FIELDS[1:],
+                           today=today())
 
 
 @bp.route("/p/<key>/status", methods=("POST",))

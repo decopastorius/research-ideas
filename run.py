@@ -76,19 +76,20 @@ def serve(background=False):
     def keep_feed_current():
         """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a
         Mac bring the chosen Outlook calendar up to date (also catches entries made on the phone)."""
-        from research_tracker import google, outlook, outlookmail, timecal
+        from research_tracker import google, maildrop, outlook, outlookmail, timecal
         while True:
             try:
                 store = current_store()
                 if store:
                     prefs = settings_mod.load(app.config["SETTINGS_PATH"])
+                    maildrop.scan(store, prefs.get("maildrop_folder"))  # emails logged by a Power Automate flow
                     google.sync(store, prefs.get("google_url"), prefs.get("google_key"))  # Gmail + Google Calendar
                     outlookmail.scan_if_ready(store, prefs.get("outlook_mail_folder"))  # emails filed to log
                     outlook.sync_if_ready(store, prefs.get("outlook_calendar"))  # ...and their entries into the calendar
                     timecal.write_feed(store)
             except Exception:
                 pass
-            time.sleep(300)
+            time.sleep(120)
 
     threading.Thread(target=keep_feed_current, name="time-calendar", daemon=True).start()
     if background:

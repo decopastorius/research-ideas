@@ -882,3 +882,22 @@ def test_editing_times_recomputes_duration(env):
     c.post(f"/p/{key}/timeline/{e['id']}/edit", {"text": "Work", "date": "2026-11-10", "start": "13:00", "end": "15:30", "hours": "2"})
     assert sred_mod.work_entries(s.items(s.project(key), "timeline"))[0]["hours"] == 2.0
     assert c.get("/timer.json").get_json() == {"timer": None}
+
+
+def test_backdated_start(env):
+    c, root = env
+    key = c.new_project("Old cohort", started="2024-03-01")
+    proj = __import__("research_tracker.store", fromlist=["Store"]).Store([str(root)], "Alice").project(key)
+    assert proj["started"] == "2024-03-01" and proj["created"].startswith(__import__("datetime").date.today().isoformat())
+    assert "Started 2024-03-01" in c.text(f"/p/{key}")
+    # Changing it later keeps the record of when it was added, and notes the change on the timeline.
+    c.post(f"/p/{key}/edit", {"title": "Old cohort", "status": "active", "started": "2023-09-15"})
+    from research_tracker.store import Store
+    s = Store([str(root)], "Alice")
+    proj = s.project(key)
+    assert proj["started"] == "2023-09-15" and proj["meta"]["created"] == proj["created"]
+    assert any(t["text"] == "Start date set to 2023-09-15 (was 2024-03-01)" for t in s.items(proj, "timeline"))
+    # Saving without touching it changes nothing.
+    n = len(s.items(proj, "timeline"))
+    c.post(f"/p/{key}/edit", {"title": "Old cohort", "status": "active", "started": "2023-09-15"})
+    assert len(s.items(s.project(key), "timeline")) == n

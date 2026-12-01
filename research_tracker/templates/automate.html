@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Log emails with Power Automate · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Log emails with Power Automate</h1>
+  <p>Move an email into a project's folder in Outlook (on any device) and it becomes a 15-minute time entry in that
+    project, ending when you moved it, and joins the project's conversations. A Power Automate flow does the moving
+    part: it writes the email's date, subject and people (never the message) into the project's
+    <code>Log email</code> folder, and Research Tracker picks it up within a few minutes.</p>
+  <p class="muted small">One flow per project folder. Make the first one with the steps below; for later projects,
+    copy it (step 6).</p>
+
+  <form method="get" class="inline">
+    <label>Project <select name="project" onchange="this.form.submit()">
+      {% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if project and p['key'] == project['key'] }}>{{ p['title'] }}</option>{% endfor %}
+    </select></label>
+    <noscript><button class="btn small">Show</button></noscript>
+  </form>
+
+  {% if project %}
+  <ol>
+    <li>Open <a href="https://make.powerautomate.com" target="_blank" rel="noopener">make.powerautomate.com</a> (work account),
+      then <strong>Create › Automated cloud flow</strong>. Name it <em>RT {{ project['title'] }}</em>, choose the trigger
+      <strong>When a new email arrives (V3)</strong> (Office 365 Outlook), and click <strong>Create</strong>.</li>
+    <li>In the trigger, set <strong>Folder</strong> to the project's Outlook folder (e.g. <em>Inbox › 1 Projects ›
+      {{ project['title'] }}</em>).</li>
+    <li>Add an action: <strong>Create file</strong> (<strong>Dropbox</strong>). Sign in to Dropbox when asked. Then fill in:
+      <ul>
+        <li><strong>Folder Path:</strong> {% if dropbox %}<code class="copy">{{ dropbox }}</code>{% else %}
+          the project's <code>Log email</code> folder as Dropbox shows it (on this Mac: <code>{{ folder }}</code>){% endif %}</li>
+        <li><strong>File Name:</strong> <code class="copy">{{ file_name }}</code></li>
+        <li><strong>File Content:</strong> paste this (the <code>@{…}</code> parts turn into the email's details):
+          <textarea readonly rows="7" class="small copy-area" style="width:100%;font-family:ui-monospace,monospace">{{ content }}</textarea>
+          <button type="button" class="btn small" data-copy>Copy file content</button></li>
+      </ul></li>
+    <li><strong>Save</strong>. Then test: move an email into the project's Outlook folder. Within a minute or two a file
+      appears in <code>Log email</code>, and Research Tracker turns it into a time entry (or press the button below).</li>
+    <li>If saving says the flow breaks a <strong>data policy</strong> (your organization may not allow Outlook and Dropbox in
+      one flow), use <strong>Create file (OneDrive for Business)</strong> instead, into a folder such as
+      <code>Research Tracker emails</code>, add the line <code>project: {{ project['key'] }}</code> at the top of the File
+      Content, and enter that folder's location on this Mac under Settings › <em>Extra folder for Power Automate email
+      files</em>.{% if extra %} (Currently: <code>{{ extra }}</code>.){% endif %}</li>
+    <li>For another project: on the flow's page choose <strong>Save As</strong>, open the copy, and change the trigger's
+      <strong>Folder</strong> and the <strong>Folder Path</strong> (or the <code>project:</code> line). Then turn the copy on.</li>
+  </ol>
+  <form method="post" action="{{ url_for('views.automate_check') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="back" value="{{ url_for('views.automate', project=project['key']) }}">
+    <button class="btn">Check for new emails now</button>
+  </form>
+  {% else %}
+  <p>No current projects yet.</p>
+  {% endif %}
+</section>
+<script>
+document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
+  const t = b.parentElement.querySelector("textarea");
+  try { await navigator.clipboard.writeText(t.value); } catch { t.select(); document.execCommand("copy"); }
+  b.textContent = "Copied";
+}));
+</script>
+{% endblock %}

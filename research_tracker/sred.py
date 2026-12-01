@@ -28,7 +28,7 @@ STATE = ".sred-state.json"
 TAGS_FILE = "sred-files.md"
 FREEZE_DAY = 10  # monthly reports can still change until this day of the following month
 GENERATED = "Research Tracker"  # inside your own SR&ED folder (e.g. 07_SRED_documentation), if the project has one
-MANAGED = set(ENTITIES) | {"timeline", "Inbox", FOLDER, "activity"}
+MANAGED = set(ENTITIES) | {"timeline", "Inbox", FOLDER, "activity", "Log email"}
 OWN_SRED_DIR = re.compile(r"^[\d_ .-]*sr&?ed(?![a-z])", re.I)
 
 
@@ -278,7 +278,10 @@ def plan_doc(store, proj):
     as_of = max(d for d in dates if d) if any(dates) else date.today().isoformat()
 
     d = Doc("Project plan", "270", proj["title"])
-    d.kv([("Stage", proj["status"]), ("Project started", day(proj["created"])), ("Plan as of", as_of)])
+    started = [("Project started", proj.get("started") or day(proj["created"]))]
+    if proj.get("started") and proj["started"] != day(proj["created"]):
+        started.append(("Added to Research Tracker", day(proj["created"])))
+    d.kv([("Stage", proj["status"])] + started + [("Plan as of", as_of)])
     d.h("Objectives")
     d.p(proj.get("objectives") or "(not recorded yet)", muted=not proj.get("objectives"))
     d.h("Technological uncertainty")

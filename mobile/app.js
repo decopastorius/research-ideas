@@ -1054,6 +1054,9 @@ async function projectEditView(key) {
     <label>Summary<textarea name="summary" rows="4">${h(proj.summary)}</textarea></label>
     <label>Stage<select name="status">${SCHEMA.project_statuses.map((s) => `<option ${s === proj.status ? "selected" : ""}>${s}</option>`).join("")}</select></label>
     <label>Tags <span class="muted small">comma separated</span><input name="tags" value="${h(proj.tags)}"></label>
+    <label>Started <span class="muted small">when the project began; can be before it was added to Research Tracker${
+      proj.created ? ` (added ${h(proj.created.slice(0, 10))})` : ""}</span>
+      <input type="date" name="started" value="${h(proj.started)}"></label>
     <label class="check-label"><input type="checkbox" name="sred" ${proj.sred ? "checked" : ""}> SR&amp;ED project</label>
     <details class="sred-fields" ${proj.sred ? "open" : ""}><summary>SR&amp;ED details (CRA T661)</summary>
       ${extra.map((f) => fieldHtml(f, proj[f.name], {})).join("")}
@@ -1072,9 +1075,12 @@ async function projectEditView(key) {
       tags: f.tags.value.split(",").map((t) => t.trim()).filter(Boolean).join(", "),
     };
     for (const x of extra) changes[x.name] = f[x.name].value.trim();
+    const started = f.started.value;
+    if (started && started !== proj.started) changes.started = started;
     try {
       await repo.updateProject(proj, changes);
       if (changes.status !== proj.status) await repo.log(proj, `Stage changed: ${proj.status} → ${changes.status}`, "milestone");
+      if (changes.started) await repo.log(proj, `Start date set to ${started} (was ${proj.started})`, "milestone");
       toast("Saved.");
       go(`#/p/${enc(key)}`);
     } catch (e) { showError(e); }

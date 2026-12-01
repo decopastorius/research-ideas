@@ -38,6 +38,11 @@
       classify, and is added to the project's conversations. Only the date, subject and people are read, never the
       message.</p>
     {% endif %}
+    <p id="automate"><strong>Log emails with Power Automate (New Outlook):</strong> move an email into a project's Outlook
+      folder and it becomes a time entry. <a href="{{ url_for('views.automate') }}">How to set up a flow</a></p>
+    <label>Extra folder for Power Automate email files <span class="muted small">(optional: only if your flow writes to
+      OneDrive instead of Dropbox; the folder on this Mac)</span>
+      <input name="maildrop_folder" value="{{ current.get('maildrop_folder', '') }}" placeholder="~/Library/CloudStorage/OneDrive-…/Research Tracker emails"></label>
     <p id="google"><strong>Gmail and Google Calendar:</strong>
       {% if current.get('google_url') %}connected. <a href="{{ url_for('views.google_setup') }}">Change</a>{% else %}
       log emails by forwarding them, and see your time in a calendar. <a href="{{ url_for('views.google_setup') }}">Set up</a>{% endif %}</p>

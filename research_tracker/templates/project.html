@@ -15,6 +15,7 @@
         <noscript><button class="btn small">Set</button></noscript>
       </form>
       {% else %}<span class="stage stage-{{ project['status'] }}">{{ project['status'] }}</span>{% endif %}
+      {% if project['started'] %}<span class="muted small">Started {{ project['started'] }}</span>{% endif %}
       {% for t in project['tags'].split(',') if t.strip() %}<a class="tag" href="{{ url_for('views.dashboard', tag=t.strip().lower()) }}">{{ t.strip() }}</a>{% endfor %}
     </div>
   </div>
@@ -41,6 +42,9 @@
     {% for key in order %}<a href="#{{ key }}">{{ entities[key].plural }} <span class="muted">{{ sections[key]|length }}</span></a>{% endfor %}
     <a href="#recent">Timeline</a>
     <p class="muted small folder">Folder:<br><code>{{ project['path'] }}</code></p>
+    {% if can_edit and project['status'] in ('seed', 'exploring', 'active', 'writing', 'submitted') %}
+    <p class="small"><a href="{{ url_for('views.automate', project=project['key']) }}">Log emails from an Outlook folder</a></p>
+    {% endif %}
     {% if forward_to %}<p class="small">Log an email: forward it to<br><code>{{ forward_to }}</code></p>{% endif %}
     {% for l in broken_links %}
     <p class="small"><code>{{ l.name }}</code> links to <code>{{ l.target }}</code>, which doesn't exist yet: create the

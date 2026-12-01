@@ -173,6 +173,11 @@ Dropbox/Research Projects/
     timeline/…
 ```
 
+### Projects that started before Research Tracker
+A project's **Started** date (on its Edit page, also on the phone) can be set to any earlier day.
+The app keeps the date the project was added separately, and notes the change on the timeline, so
+the records stay honest about what was written when. The SR&ED project plan shows both.
+
 ### Project template (your folder structure)
 
 Every new project, made on the computer or the phone, starts with the folders and starter files
@@ -306,6 +311,16 @@ organised by line.
 
 Re-exporting the same folder later is fine: emails already recorded are recognised and skipped.
 Exports that changed in the last two minutes are left until Outlook has finished writing them.
+
+### Log emails with Power Automate (works with New Outlook)
+Keep moving emails into a project's folder in Outlook. A Power Automate flow (one per project folder)
+writes the email's date, subject and people, never the message, as a small text file into the
+project's `Log email` folder in Dropbox. Within a few minutes the desktop app turns it into a 15-minute
+time entry ending when you moved the email (emails of one conversation moved together make one
+entry), adds it to the project's Discussions, and deletes the file. **Settings › How to set up a flow**
+(or *Log emails from an Outlook folder* on a project's page) gives the steps, with the project's
+Dropbox path and the exact text to paste. If your organization doesn't allow Outlook and Dropbox in
+one flow, the page explains the OneDrive alternative.
 
 ### Gmail and Google Calendar (works with New Outlook)
 New Outlook for Mac can't be automated, so emails and your time calendar go through Gmail instead,

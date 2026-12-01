@@ -193,6 +193,8 @@ class Store:
             "status": status if status in PROJECT_STATUSES else "seed",
             "tags": meta.get("tags", ""),
             "created": meta.get("created", ""),
+            # When the project began (can be set earlier than when it was added to the app, "created").
+            "started": (meta.get("started") or meta.get("created", ""))[:10],
             **{name: sections.get(name, "") for name in PROJECT_BODY},
             "sred": meta.get("sred", "").lower() in ("yes", "true", "1"),
             "writable": os.access(path, os.W_OK) and os.access(os.path.join(path, PROJECT_FILE), os.W_OK),

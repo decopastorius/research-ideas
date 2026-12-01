@@ -14,6 +14,9 @@
       </select></label>
     <label>Tags <span class="muted small">comma separated</span>
       <input name="tags" value="{{ project['tags'] if project else request.form.get('tags', '') }}"></label>
+    <label>Started <span class="muted small">when the project began; set it earlier for projects started before
+      Research Tracker{% if project and project['created'] %} (added {{ project['created'][:10] }}){% endif %}</span>
+      <input type="date" name="started" value="{{ project['started'] if project else request.form.get('started', today) }}"></label>
     <label class="check-label"><input type="checkbox" name="sred" value="1" {{ 'checked' if project and project['sred'] }}
       onchange="if (this.checked) this.form.querySelector('.sred-fields').open = true">
       SR&amp;ED project <span class="muted small">(track evidence and generate CRA T661 documents)</span></label>

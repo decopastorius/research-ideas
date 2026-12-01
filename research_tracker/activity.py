@@ -41,7 +41,7 @@ OLD_STAGES = ("published", "parked")
 BACKFILL_FILE_DAYS = 7     # files that appear (first look, copied in) count only if saved this recently
 BACKFILL_COMMIT_DAYS = 60
 
-APP_DIRS = set(ENTITIES) | {"timeline", "inbox", "sr&ed", FOLDER, "correspondence"}
+APP_DIRS = set(ENTITIES) | {"timeline", "inbox", "sr&ed", FOLDER, "correspondence", "log email"}
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".rproj.user", "renv", ".venv", "venv", ".ipynb_checkpoints",
              ".pytest_cache", ".mypy_cache", ".idea", ".vscode"}
 GENERATED = "research tracker"  # where the app writes SR&ED documents inside your own SR&ED folder
