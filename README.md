@@ -337,6 +337,13 @@ topic …)"), noted in the entry's change history; your entry's times aren't cha
 that overlap each other are merged into one. Email entries you've edited count as yours and are
 never removed. This is checked every couple of minutes and whenever you log or correct time.
 
+### Your time in the Outlook calendar with Power Automate (New Outlook)
+The app keeps your last 30 days of time entries in `_Time for Outlook.json` in your first project
+folder. One flow (for all projects) reads it twice a day and rebuilds those 30 days in your
+*SR&ED time* calendar in Outlook, so new entries, corrections and deletions all carry over. Steps:
+Settings › *How to set up a flow* › **Your time in the Outlook calendar**. Use that calendar only for
+this, since the flow replaces what's in it for those 30 days.
+
 ### Gmail and Google Calendar (works with New Outlook)
 New Outlook for Mac can't be automated, so emails and your time calendar go through Gmail instead,
 using a small script in your own Google account. Set it up once from **Settings › Gmail and Google

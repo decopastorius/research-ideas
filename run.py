@@ -88,6 +88,7 @@ def serve(background=False):
                     overlap.reconcile_all(store)  # email entries never double-count time you recorded
                     outlook.sync_if_ready(store, prefs.get("outlook_calendar"))  # ...and their entries into the calendar
                     timecal.write_feed(store)
+                    timecal.write_flow_file(store)  # read by a Power Automate flow (New Outlook calendar)
             except Exception:
                 pass
             time.sleep(120)

@@ -142,3 +142,53 @@ def new_batch(store, today=None):
 def mark_exported(store, items):
     done = exported_ids(store) | {e["id"] for e, _ in items}
     write_atomic(_state_path(store), json.dumps({"exported": sorted(done)}, indent=1))
+
+
+# --------------------------------------------------------------------------- for a Power Automate flow (New Outlook)
+
+FLOW_FILE = "_Time for Outlook.json"
+FLOW_DAYS = 30
+
+
+def flow_events(store, today=None):
+    """The last FLOW_DAYS days of time entries, as a Power Automate flow puts them into an Outlook calendar:
+    local times (the flow sets the time zone), all-day events for entries without times."""
+    today = today or date.today()
+    since = today - timedelta(days=FLOW_DAYS)
+    events = []
+    for entry, title in entries(store, today):
+        if entry["date"] < since.isoformat():
+            continue
+        hours = entry.get("hours")
+        activity = entry.get("activity") or "Work"
+        subject = f"{title}: {activity}" + (f" ({_fmt_hours(hours)} h)" if hours else "")
+        body = (entry.get("text") or "") + f"\nLogged in Research Tracker ({entry.get('source') or 'manual'})"
+        start, end = entry.get("start"), entry.get("end")
+        if start:
+            s = datetime.fromisoformat(f"{entry['date']}T{start}:00")
+            e = datetime.fromisoformat(f"{entry['date']}T{end}:00") if end else s
+            if e <= s:
+                e = s + timedelta(minutes=max(1, round((hours or 0) * 60)))
+            events.append({"subject": subject, "body": body, "all_day": False,
+                           "start": s.strftime("%Y-%m-%dT%H:%M:%S"), "end": e.strftime("%Y-%m-%dT%H:%M:%S")})
+        else:
+            d = date.fromisoformat(entry["date"])
+            events.append({"subject": subject, "body": body, "all_day": True,
+                           "start": f"{d}T00:00:00", "end": f"{d + timedelta(days=1)}T00:00:00"})
+    return {"since": f"{since}T00:00:00", "until": f"{today + timedelta(days=2)}T00:00:00", "events": events}
+
+
+def write_flow_file(store, today=None):
+    """Keep the file a Power Automate flow reads (in the first project folder) current. Returns its path."""
+    if not store.roots or not store.projects():
+        return None  # can't see the projects: never replace the list with an empty one
+    path = os.path.join(store.roots[0], FLOW_FILE)
+    text = json.dumps(flow_events(store, today), ensure_ascii=False, indent=1)
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return path
+    except OSError:
+        pass
+    write_atomic(path, text)
+    return path

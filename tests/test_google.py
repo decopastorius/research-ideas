@@ -123,3 +123,24 @@ def test_setup_page(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "settings-Alice.json").read_text())["google_key"] == settings["google_key"]
     c.new_project("Ketamine")
     assert "Sync with Google now" in c.text("/")
+
+
+def test_flow_file_for_outlook_calendar(tmp_path):
+    from research_tracker import timecal
+    root = tmp_path / "root"
+    root.mkdir()
+    store = Store([str(root)], "Me")
+    proj = store.project(store.create_project("Maureen", "", "active", ""))
+    store.log(proj, "Reviewing methods papers", kind="work", auto=False, when="2026-12-01", hours=3.07,
+              start="07:26", end="10:29", activity="Study Design", source="timer")
+    store.log(proj, "Reading", kind="work", auto=False, when="2026-11-30", hours=2)
+    store.log(proj, "Long ago", kind="work", auto=False, when="2026-09-01", hours=1, start="09:00", end="10:00")
+    path = timecal.write_flow_file(store, today=date(2026, 12, 1))
+    data = json.loads(open(path).read())
+    assert data["since"] == "2026-11-01T00:00:00" and data["until"] == "2026-12-03T00:00:00"
+    assert data["events"] == [
+        {"subject": "Maureen: Work (2 h)", "body": "Reading\nLogged in Research Tracker (manual)", "all_day": True,
+         "start": "2026-11-30T00:00:00", "end": "2026-12-01T00:00:00"},
+        {"subject": "Maureen: Study Design (3.07 h)", "body": "Reviewing methods papers\nLogged in Research Tracker (timer)",
+         "all_day": False, "start": "2026-12-01T07:26:00", "end": "2026-12-01T10:29:00"}]
+    assert timecal.write_flow_file(Store([str(tmp_path / "missing")], "Me")) is None

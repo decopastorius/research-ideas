@@ -110,6 +110,7 @@ def refresh_after_change(response):
         if "/log" in request.path or "/timeline/" in request.path:
             try:
                 timecal.write_feed(g.store)  # keep the Outlook calendar of your time current
+                timecal.write_flow_file(g.store)
             except OSError:
                 pass
             try:
@@ -333,7 +334,9 @@ def automate():
     key = request.args.get("project") or (projects[0]["key"] if projects else "")
     proj = g.store.project(key) if key else None
     folder = os.path.join(proj["path"], maildrop.FOLDER) if proj else ""
+    flow_file = os.path.join(g.store.roots[0], timecal.FLOW_FILE)
     return render_template("automate.html", projects=projects, project=proj, folder=folder,
+                           flow_file=dropbox_path(flow_file) or flow_file,
                            dropbox=dropbox_path(folder) if folder else "", content=FLOW_CONTENT,
                            file_name="@{utcNow('yyyyMMdd-HHmmss-fff')}.txt",
                            extra=g.settings.get("maildrop_folder", ""))

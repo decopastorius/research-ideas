@@ -81,6 +81,27 @@
   {% else %}
   <p>No current projects yet.</p>
   {% endif %}
+
+  <h2 id="calendar">Your time in the Outlook calendar</h2>
+  <p>Research Tracker keeps your last 30 days of time entries in <code>{{ flow_file }}</code>. One flow, for all projects,
+    copies them into an Outlook calendar twice a day, replacing what it put there before (so edits and deletions carry
+    over). Use a calendar only for this: other events in it within those 30 days would be removed.</p>
+  <ol>
+    <li><strong>+ Create › Scheduled cloud flow.</strong> Name it <em>RT calendar</em>. Repeat every <strong>12 Hour</strong>,
+      starting e.g. tomorrow at 07:00. Create.</li>
+    <li><strong>+ › Get file content using path</strong> (Dropbox). File Path: <code>{{ flow_file }}</code>.</li>
+    <li><strong>+ › Parse JSON</strong> (Data Operation). Content: <em>File Content</em> from the step above. Schema: paste
+      <textarea readonly rows="6" class="small" style="width:100%;font-family:ui-monospace,monospace">{"type":"object","properties":{"since":{"type":"string"},"until":{"type":"string"},"events":{"type":"array","items":{"type":"object","properties":{"subject":{"type":"string"},"body":{"type":"string"},"all_day":{"type":"boolean"},"start":{"type":"string"},"end":{"type":"string"}}}}}}</textarea></li>
+    <li><strong>+ › Get calendar view of events (V3)</strong> (Office 365 Outlook). Calendar Id: your <em>SR&amp;ED time</em>
+      calendar. Start Time: <em>since</em>, End Time: <em>until</em> (from Parse JSON).</li>
+    <li><strong>+ › Delete event (V2)</strong> (Office 365 Outlook). Calendar Id: <em>SR&amp;ED time</em>. Id: <em>Id</em> from
+      Get calendar view. It wraps itself in a "For each": that's right.</li>
+    <li>Below that loop (not inside it): <strong>+ › Create event (V4)</strong> (Office 365 Outlook). Calendar Id:
+      <em>SR&amp;ED time</em>. Subject: <em>subject</em>, Start time: <em>start</em>, End time: <em>end</em> (from Parse JSON's
+      events; it wraps itself in a "For each events"). Time zone: <strong>(UTC-05:00) Eastern Time (US &amp; Canada)</strong>.
+      Under Advanced parameters: Body: <em>body</em>, Is all day event: <em>all_day</em>, Show as: <strong>free</strong>.</li>
+    <li><strong>Save</strong>, then <strong>Test › Manually › Test</strong> to fill the calendar now.</li>
+  </ol>
 </section>
 <script>
 document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
