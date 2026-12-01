@@ -338,11 +338,13 @@ that overlap each other are merged into one. Email entries you've edited count a
 never removed. This is checked every couple of minutes and whenever you log or correct time.
 
 ### Your time in the Outlook calendar with Power Automate (New Outlook)
-The app keeps your last 30 days of time entries in `_Time for Outlook.json` in your first project
-folder. One flow (for all projects) reads it twice a day and rebuilds those 30 days in your
-*SR&ED time* calendar in Outlook, so new entries, corrections and deletions all carry over. Steps:
-Settings › *How to set up a flow* › **Your time in the Outlook calendar**. Use that calendar only for
-this, since the flow replaces what's in it for those 30 days.
+The app keeps a list of changes in `_Time for Outlook.json` in your first project folder: time
+entries to create in Outlook (new ones from the last 60 days), to update (edited) and to delete.
+One flow (for all projects) does exactly that twice a day and leaves a receipt per event in
+`_Outlook ids/` (the Outlook event's id), which the app reads, so each run only gets what changed
+since the last one, and a day without changes is a run of a few seconds. Entries older than 60 days
+that are already in Outlook stay there. Steps: Settings › *How to set up a flow* › **Your time in
+the Outlook calendar**. Use that calendar only for this.
 
 ### Gmail and Google Calendar (works with New Outlook)
 New Outlook for Mac can't be automated, so emails and your time calendar go through Gmail instead,
