@@ -5,7 +5,7 @@
   <div>
     <p class="crumbs"><a href="{{ url_for('views.project', key=project['key']) }}">{{ project['title'] }}</a></p>
     <h1>Timeline</h1>
-    <p class="muted">{% if total_hours %}{{ '%g'|format(total_hours) }} hours logged · {% endif %}
+    <p class="muted">{% if total_hours %}{{ '%g'|format(total_hours) }} hours logged ({{ '%g'|format(sred_hours) }} h SR&amp;ED) · {% endif %}
       {% if show_auto %}<a href="?auto=0">Show only logged work</a>{% else %}<a href="?auto=1">Show automatic changes too</a>{% endif %}</p>
   </div>
 </div>

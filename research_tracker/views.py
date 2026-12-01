@@ -640,7 +640,10 @@ def sred_panel(proj, sections, timeline):
         recs = [f"{'Timeline entries' if k == 'timeline' else ENTITIES[k].plural}: {counts[k]}"
                 for k, ls in SECTION_SRED_LINES.items() if line in ls and counts.get(k)]
         lines.append({"line": line, "label": label, "records": recs, "docs": [d for d in docs if d["line"] == line]})
-    return {"year": year, "lines": lines, "hours": sum(e["hours"] or 0 for e in work),
+    sred_work = [e for e in work if e["activity"] in SRED_ACTIVITIES]
+    return {"year": year, "lines": lines, "hours": round(sum(e["hours"] or 0 for e in sred_work), 2),
+            "other_hours": round(sum(e["hours"] or 0 for e in work if e["activity"] == NON_SRED), 2),
+            "unclassified_hours": round(sum(e["hours"] or 0 for e in work if not e["activity"]), 2),
             "folder": os.path.join(sred.folder(proj), str(year)).replace(os.sep, "/"),
             "unclassified": sum(1 for e in work if not e["activity"]),
             "index": next((d for d in docs if d["line"] == "index"), None)}
@@ -688,10 +691,11 @@ def timeline(key):
     months = {}
     for r in rows:
         months.setdefault(r["date"][:7] or "undated", []).append(r)
-    hours = sum(r["hours"] or 0 for r in rows if not r["auto"])
+    hours = round(sum(r["hours"] or 0 for r in rows if not r["auto"]), 2)
+    sred_hours = round(sum(r["hours"] or 0 for r in rows if not r["auto"] and r.get("activity") in SRED_ACTIVITIES), 2)
     return render_template(
         "timeline.html", project=proj, can_edit=proj["writable"], months=months,
-        show_auto=show_auto, total_hours=hours, today=today(), activities=ALL_ACTIVITIES,
+        show_auto=show_auto, total_hours=hours, sred_hours=sred_hours, today=today(), activities=ALL_ACTIVITIES,
     )
 
 

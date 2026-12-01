@@ -136,7 +136,9 @@
   <section class="card" id="sred">
     <div class="section-head">
       <div><h2>SR&amp;ED evidence {{ sred_panel.year }}</h2>
-        <p class="muted small">{{ '%g'|format(sred_panel.hours) }} hours logged this year{% if sred_panel.unclassified %} · <span class="overdue">{{ sred_panel.unclassified }} without an SR&amp;ED activity</span>{% endif %}.
+        <p class="muted small"><strong>{{ '%g'|format(sred_panel.hours) }} SR&amp;ED hours</strong> this year{% if sred_panel.other_hours %}
+          · {{ '%g'|format(sred_panel.other_hours) }} h not SR&amp;ED{% endif %}{% if sred_panel.unclassified %}
+          · <span class="overdue">{{ '%g'|format(sred_panel.unclassified_hours) }} h in {{ sred_panel.unclassified }} entr{{ 'y' if sred_panel.unclassified == 1 else 'ies' }} without an activity (not counted)</span>{% endif %}.
           Documents are saved in <code>{{ sred_panel.folder }}</code> in this project's folder.</p></div>
       <div class="toolbar">
         {% if can_edit %}

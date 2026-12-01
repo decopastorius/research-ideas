@@ -427,7 +427,8 @@ def test_sred_project_fields_and_timed_work(env):
     assert [(w["text"], w["hours"], w["activity"], w["start"], w["end"]) for w in work] == [
         ("Ran primary model", 3.5, "Data Analysis", "13:00", "16:30"), ("Invented activity", 1.0, "", "", "")]
     page = c.text(f"/p/{key}")
-    assert "SR&amp;ED evidence" in page and "Data Analysis" in page and "1 without an SR&amp;ED activity" in page
+    assert "SR&amp;ED evidence" in page and "Data Analysis" in page and "<strong>3.5 SR&amp;ED hours</strong>" in page
+    assert "1 h in 1 entry without an activity (not counted)" in page
 
 
 def test_sred_documents_generated_and_versioned(env):
@@ -668,7 +669,10 @@ def test_non_sred_time_kept_out_of_sred_totals(env):
     assert "SR&ED hours: 3" in text and "All hours recorded: 6" in text
     assert "Non-SR&ED" in text and "(not classified)" in text
     page = c.text(f"/p/{key}")
-    assert "1 without an SR&amp;ED activity" in page  # Non-SR&ED counts as classified
+    # Only SR&ED-eligible time counts; Non-SR&ED and unclassified time are shown apart.
+    assert "<strong>3 SR&amp;ED hours</strong>" in page and "2 h not SR&amp;ED" in page
+    assert "1 h in 1 entry without an activity (not counted)" in page
+    assert "6 hours logged (3 h SR&amp;ED)" in c.text(f"/p/{key}/timeline")
 
 
 # --------------------------------------------------------------------------- file activity

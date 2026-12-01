@@ -817,7 +817,9 @@ const dropboxUrl = (path, file = "") =>
 function sredPanel(proj, sections, timeline) {
   const year = new Date().getFullYear();
   const work = timeline.filter((t) => !t.auto && t.kind === "work" && t.date.startsWith(String(year)));
-  const hours = work.reduce((s, t) => s + (t.hours || 0), 0);
+  const sum = (list) => Math.round(list.reduce((s, t) => s + (t.hours || 0), 0) * 100) / 100;
+  const hours = sum(work.filter((t) => SCHEMA.sred.activities.includes(t.activity)));  // SR&ED-eligible only
+  const other = sum(work.filter((t) => t.activity === NON_SRED));
   const unclassified = work.filter((t) => !t.activity).length;
   const counts = { ...Object.fromEntries(Object.entries(sections).map(([k, v]) => [k, v.length])), timeline: timeline.length };
   const docs = repo.sredDocs(proj, year);
@@ -833,8 +835,9 @@ function sredPanel(proj, sections, timeline) {
   const index = docs.find((d) => d.name.startsWith("SR&ED evidence index"));
   return `<section class="card" id="sred">
     <h2>SR&amp;ED evidence ${year}</h2>
-    <p class="muted small">${hours ? `${Math.round(hours * 100) / 100} hours logged this year` : "No hours logged this year yet"}${
-      unclassified ? ` · <span class="overdue">${unclassified} without an SR&amp;ED activity</span>` : ""}.</p>
+    <p class="muted small">${hours ? `<strong>${hours} SR&amp;ED hours</strong> this year` : "No SR&amp;ED hours this year yet"}${
+      other ? ` · ${other} h not SR&amp;ED` : ""}${
+      unclassified ? ` · <span class="overdue">${unclassified} without an activity (not counted)</span>` : ""}.</p>
     ${rows}
     <p class="small">${index ? `<a href="${dropboxUrl(folder, index.name + ".pdf")}" target="_blank" rel="noopener">Evidence index ${year}</a> · ` : ""}
       <a href="${dropboxUrl(folder)}" target="_blank" rel="noopener">All documents in Dropbox ↗</a></p>
