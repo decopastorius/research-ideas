@@ -4,7 +4,8 @@
 <section class="narrow card">
   <h1>Log emails with Power Automate</h1>
   <p>Move an email into a project's folder in Outlook (on any device) and it becomes a 15-minute time entry in that
-    project, ending when you moved it, and joins the project's conversations. A Power Automate flow does the moving
+    project at the time the email was received (or sent, for your own), and joins the project's conversations. Emails
+    of one conversation within 15 minutes of each other share an entry, so moving many at once is fine. A Power Automate flow does the moving
     part: it writes the email's date, subject and people (never the message) into the project's
     <code>Log email</code> folder, and Research Tracker picks it up within a few minutes.</p>
   <p class="muted small">One flow per project folder. Make the first one with the steps below; for later projects,

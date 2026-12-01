@@ -12,7 +12,8 @@ a small text file into the project's `Log email` folder in Dropbox:
     moved: 2026-12-01T16:30:12Z
 
 (only those lines, never the message text). The desktop app reads these files, adds a 15-minute time
-entry ending when the email was moved (one per conversation moved together), adds the email to the
+entry starting when the email was received (emails of one conversation within 15 minutes share one
+entry; the move time is used only if an email has no date), adds the email to the
 project's conversations, and deletes the file. Files a flow writes to another synced folder (e.g. in
 OneDrive) work too, if they also have a line `project: <project folder name>`; set that folder in
 Settings.
@@ -90,7 +91,7 @@ def read(path):
 def log_files(store, proj, files, now=None):
     """Log the emails described by `files` in project `proj`, then delete the files. Returns (emails, entries)."""
     now_ts = (now or datetime.now()).timestamp()
-    batches, done = {}, []
+    msgs, done = [], []
     for path in files:
         if not _settled(path, now_ts):
             continue
@@ -104,12 +105,10 @@ def log_files(store, proj, files, now=None):
         moved = _time(d.get("moved")) or datetime.fromtimestamp(os.path.getmtime(path))
         rec = mailimport._record(d.get("message-id", ""), _time(d.get("received")) or moved, d.get("subject", ""),
                                  _people(d.get("from")), _people(d.get("to")), _people(d.get("cc")))
-        batches.setdefault(moved.replace(second=0, microsecond=0), []).append(rec)
-    emails = entries = 0
-    for when, msgs in sorted(batches.items()):
-        new = mailimport.record_messages(store, proj, msgs)
-        emails += sum(len(v) for v in new.values())
-        entries += outlookmail.log_entries(store, proj, new, when)
+        msgs.append(rec)  # dated when received (the move time only if the email has no date)
+    new = mailimport.record_messages(store, proj, msgs)
+    emails = sum(len(v) for v in new.values())
+    entries = outlookmail.log_entries(store, proj, new, now or datetime.now())
     for path in done:
         try:
             os.remove(path)

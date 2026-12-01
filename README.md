@@ -316,8 +316,8 @@ Exports that changed in the last two minutes are left until Outlook has finished
 Keep moving emails into a project's folder in Outlook. A Power Automate flow (one per project folder)
 writes the email's date, subject and people, never the message, as a small text file into the
 project's `Log email` folder in Dropbox. Within a few minutes the desktop app turns it into a 15-minute
-time entry ending when you moved the email (emails of one conversation moved together make one
-entry), adds it to the project's Discussions, and deletes the file. **Settings › How to set up a flow**
+time entry at the time the email was received (or sent, for your own; emails of one conversation
+within 15 minutes of each other share an entry, so moving a batch at once is fine), adds it to the project's Discussions, and deletes the file. **Settings › How to set up a flow**
 (or *Log emails from an Outlook folder* on a project's page) gives the steps, with the project's
 Dropbox path and the exact text to paste. If your organization doesn't allow Outlook and Dropbox in
 one flow, the page explains the OneDrive alternative.
@@ -330,8 +330,8 @@ your key filled in).
 
 - **Log an email:** forward it, from Outlook on any device, to `you+<project folder name>@gmail.com`
   (each project's page shows its address; save them as contacts). Within about 5 minutes it becomes
-  a 15-minute time entry ending when you forwarded it (emails forwarded together in one conversation
-  make one entry) and joins the project's Discussions, with the original sender, recipients, date
+  a 15-minute time entry at the time the original email was received (emails of one conversation
+  within 15 minutes of each other share an entry) and joins the project's Discussions, with the original sender, recipients, date
   and subject read from the forwarded email's header lines. The message text is never passed on.
   In Gmail the email is archived under the label "Research Tracker".
 - **Your time in a calendar:** your time entries from the last 60 days are kept in a Google calendar
@@ -353,8 +353,8 @@ Its address and key stay in this computer's settings, outside Dropbox. Don't sha
 
 Move or drag an email into the app's folder for the project, from the Mac, the web or your phone. While Outlook
 is open on the Mac, within about 5 minutes the app:
-- adds a **15-minute time entry** ending when it picked the email up (one per conversation, if you
-  file several emails of a thread together), titled "Email: subject", with the people involved and
+- adds a **15-minute time entry** at the time the email was received (or sent, for your own; emails
+  of one conversation within 15 minutes of each other share an entry), titled "Email: subject", with the people involved and
   no activity yet: classify it and adjust the times as for any entry;
 - adds the email to the project's **Discussions**, in its conversation.
 

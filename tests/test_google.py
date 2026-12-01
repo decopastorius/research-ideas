@@ -45,17 +45,19 @@ def test_forwarded_emails_and_calendar(tmp_path, toronto):
         {"id": "g1", "project": key, "forwarded_at": utc, "message_id": "<a@x>", "subject": "Liver labs",
          "from": "Maria Silva <maria@x.org>", "to": "Andre Amaral <andre@sb.ca>; Joe <joe@x.org>", "cc": "",
          "date": "Monday, December 1, 2026 9:05 AM"},
-        {"id": "g2", "project": key, "forwarded_at": utc, "message_id": "<b@x>", "subject": "RE: Liver labs",
+        {"id": "g2", "project": key, "forwarded_at": utc, "message_id": "<b@x>", "subject": "Budget",
          "from": "Andre Amaral <andre@sb.ca>", "to": "Maria Silva <maria@x.org>", "cc": "", "date": ""},
         {"id": "g3", "project": "old", "forwarded_at": utc, "message_id": "<c@x>", "subject": "x", "from": "", "to": "", "cc": "", "date": ""},
     ])
     state = str(tmp_path / "g.json")
     r = google.sync(store, "https://script.google.com/macros/s/X/exec", "K", state, call=fake)
-    assert (r["emails"], r["entries"], r["error"]) == (2, 1, "")
+    assert (r["emails"], r["entries"], r["error"]) == (2, 2, "")
     assert fake.calls[0] == ("mail", {"projects": key})  # only current projects
-    work = [t for t in store.items(proj, "timeline") if t.get("source") == "email"]
-    assert len(work) == 1 and work[0]["text"].startswith("Email: Liver labs (2 emails)\nWith: ") and "Maria Silva" in work[0]["text"]
-    assert work[0]["end"] == fwd.strftime("%H:%M") and work[0]["hours"] == 0.25
+    work = {t["date"] + " " + t["start"]: t for t in store.items(proj, "timeline") if t.get("source") == "email"}
+    first = work["2026-12-01 09:05"]  # the original email's own time
+    assert first["text"].startswith("Email: Liver labs\nWith: Maria Silva") and first["end"] == "09:20"
+    undated = work[f"{fwd:%Y-%m-%d %H:%M}"]  # no date in the forwarded header: when it was forwarded
+    assert undated["text"].startswith("Email: Budget") and undated["hours"] == 0.25
     disc = store.items(proj, "discussions")[0]
     assert disc["topic"] == "Email: Liver labs" and "2026-12-01 09:05 · From: Maria Silva" in disc["summary"]
     assert mailimport.known_ids(proj) == {"<a@x>", "<b@x>"}

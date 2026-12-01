@@ -6,8 +6,8 @@ itself (remembered by Outlook's folder id): your own folders there are never rea
 already has a project's name, the app's folder is called "<project> (log time)" instead. Move or drag an email into a project's subfolder, on any device, and while
 Outlook is open on the Mac the app:
 
-* adds a time entry for it (15 minutes by default, ending when it was picked up), for you to
-  classify and adjust; emails of one conversation filed together make one entry;
+* adds a time entry for it (15 minutes from when it was received, or sent for your own emails), for
+  you to classify and adjust; emails of one conversation within 15 minutes share one entry;
 * records the email in the project's conversations (Discussions), like an exported folder.
 
 Only the date and time, subject, sender and recipients are read, never the message body. The
@@ -270,16 +270,33 @@ def _who(msgs):
 
 
 def log_entries(store, proj, new_threads, now, minutes=DEFAULT_MINUTES):
-    """One time entry per conversation filed, ending now. Returns the number made."""
-    end = now.replace(second=0, microsecond=0)
-    start = max(end - timedelta(minutes=minutes), end.replace(hour=0, minute=0))
-    hours = round((end - start).total_seconds() / 3600, 2)
+    """Time entries for newly logged emails, at the time each email was received (or sent, for yours):
+    `minutes` from it. Emails of one conversation within `minutes` of each other share one entry.
+    `now` is used only for an email without a date. Returns the number of entries made."""
+    made = 0
     for msgs in new_threads.values():
-        subject = mailimport.clean_subject(msgs[0]["subject"]) or "(no subject)"
-        text = f"Email: {subject}" + (f" ({len(msgs)} emails)" if len(msgs) > 1 else "") + f"\nWith: {_who(msgs)}"
-        store.log(proj, text, kind="work", auto=False, when=end.date().isoformat(), hours=hours,
-                  start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email")
-    return len(new_threads)
+        timed = sorted(((m.get("when") or now).replace(second=0, microsecond=0), i, m) for i, m in enumerate(msgs))
+        clusters = []
+        for when, _, m in timed:
+            last = clusters[-1] if clusters else None
+            if last and when.date() == last["start"].date() and when <= last["end"]:
+                last["msgs"].append(m)
+                last["end"] = max(last["end"], when + timedelta(minutes=minutes))
+            else:
+                clusters.append({"start": when, "end": when + timedelta(minutes=minutes), "msgs": [m]})
+        for c in clusters:
+            start = c["start"]
+            end = min(c["end"], start.replace(hour=23, minute=59))  # an entry stays within its day
+            if end <= start:
+                end = start + timedelta(minutes=1) if start.hour * 60 + start.minute < 1439 else start
+            hours = round((end - start).total_seconds() / 3600, 2)
+            group = c["msgs"]
+            subject = mailimport.clean_subject(group[0]["subject"]) or "(no subject)"
+            text = f"Email: {subject}" + (f" ({len(group)} emails)" if len(group) > 1 else "") + f"\nWith: {_who(group)}"
+            store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(), hours=hours,
+                      start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email")
+            made += 1
+    return made
 
 
 def scan(store, folder, state_path=STATE, run=None, now=None, minutes=DEFAULT_MINUTES):

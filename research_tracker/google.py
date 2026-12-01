@@ -1,8 +1,8 @@
 """Gmail and Google Calendar, through a small script in your own Google account (google/ResearchTracker.gs).
 
 * Emails: forward an email to you+<project folder name>@gmail.com (from Outlook on any device). The
-  app picks it up within a few minutes as a 15-minute time entry ending when you forwarded it (one
-  per conversation forwarded together) and adds it to the project's conversations. Only the date,
+  app picks it up within a few minutes as a 15-minute time entry starting when the original email was
+  received (emails of one conversation within 15 minutes share one entry) and adds it to the project's conversations. Only the date,
   subject and people are passed on, never the message text.
 * Calendar: your time entries from the last 60 days are kept in a Google calendar ("SR&ED time").
   Add your Gmail account to Outlook and the calendar shows up there.
@@ -141,7 +141,7 @@ def fetch_mail(store, url, key, state, call=_call):
     if answer.get("address"):
         state["address"] = answer["address"]
     done = set(state["done"])
-    batches = {}  # (project, forwarded minute) -> messages forwarded together
+    batches = {}  # project -> new messages
     for m in answer.get("messages", []):
         if m["id"] in done or m["project"] not in projects:
             continue
@@ -150,13 +150,13 @@ def fetch_mail(store, url, key, state, call=_call):
         rec = mailimport._record("", _original_date(m.get("date")) or when, m.get("subject", ""),
                                  _people(m.get("from")), _people(m.get("to")), _people(m.get("cc")))
         rec["id"] = m.get("message_id") or f"<gmail-{m['id']}>"
-        batches.setdefault((m["project"], when.replace(second=0, microsecond=0)), []).append(rec)
+        batches.setdefault(m["project"], []).append(rec)  # dated when received (forward time if no date)
     emails = entries = 0
-    for (pkey, when), msgs in sorted(batches.items()):
+    for pkey, msgs in sorted(batches.items()):
         proj = projects[pkey]
         new = mailimport.record_messages(store, proj, msgs)
         emails += sum(len(v) for v in new.values())
-        entries += outlookmail.log_entries(store, proj, new, when)
+        entries += outlookmail.log_entries(store, proj, new, datetime.now())
     state["done"] = sorted(done)[-20000:]
     return emails, entries
 

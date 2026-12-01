@@ -62,13 +62,14 @@ def test_filed_emails_become_time_entries(tmp_path):
         "13": msg("2026-12-1 10:0:0", "Joe <joe@x.org>", ["Me <me@sb.ca>"], "REB amendment", "<c@x>"),
     })
     r = outlookmail.scan(store, "Inbox/1 Projects", state, fake, now=datetime(2026, 12, 1, 11, 30))
-    assert r == {"at": "2026-12-01T11:30:00", "emails": 3, "entries": 2, "error": ""}
+    assert r == {"at": "2026-12-01T11:30:00", "emails": 3, "entries": 3, "error": ""}
     assert fake.asked == [["11", "12", "13"]] and len(fake.created) == 1
-    work = {t["text"].split("\n")[0]: t for t in store.items(proj, "timeline") if t["kind"] == "work"}
-    liver = work["Email: Liver labs in CLIF (2 emails)"]
-    assert (liver["date"], liver["start"], liver["end"], liver["hours"], liver["source"], liver["activity"]) == \
-        ("2026-12-01", "11:15", "11:30", 0.25, "email", "")
-    assert "Maria Silva" in liver["text"] and "Email: REB amendment" in work
+    work = sorted((t["date"], t["start"], t["end"], t["hours"], t["source"], t["activity"], t["text"].split("\n")[0])
+                  for t in store.items(proj, "timeline") if t["kind"] == "work")
+    assert work == [  # at the time each was received or sent, not when filed (11:30)
+        ("2026-12-01", "09:05", "09:20", 0.25, "email", "", "Email: Liver labs in CLIF"),
+        ("2026-12-01", "09:40", "09:55", 0.25, "email", "", "Email: Liver labs in CLIF"),
+        ("2026-12-01", "10:00", "10:15", 0.25, "email", "", "Email: REB amendment")]
     topics = {d["topic"] for d in store.items(proj, "discussions")}
     assert topics == {"Email: Liver labs in CLIF", "Email: REB amendment"}
     assert mailimport.known_ids(proj) == {"<a@x>", "<b@x>", "<c@x>"}
