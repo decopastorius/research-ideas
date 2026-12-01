@@ -37,8 +37,8 @@ def test_forwarded_emails_and_calendar(tmp_path, toronto):
     key = store.create_project("Ketamine safety", "", "active", "")
     store.create_project("Old", "", "published", "")
     proj = store.project(key)
-    store.log(proj, "Study design", kind="work", auto=False, when=date.today().isoformat(), hours=1.5,
-              start="09:00", end="10:30", activity="Study Design")
+    store.log(proj, "Study design", kind="work", auto=False, when=(date.today() - __import__("datetime").timedelta(days=1)).isoformat(), hours=1.5,
+              start="13:00", end="14:30", activity="Study Design")
     fwd = datetime.now().replace(microsecond=0)
     utc = fwd.astimezone().astimezone(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     fake = FakeScript([
@@ -66,7 +66,7 @@ def test_forwarded_emails_and_calendar(tmp_path, toronto):
     events = {e["title"]: e for e in fake.calendar["events"]}
     assert fake.calendar["name"] == "SR&ED time"
     study = events["Ketamine safety: Study Design (1.5 h)"]
-    assert study["start"].endswith("T14:00:00Z") and study["end"].endswith("T15:30:00Z") and not study["all_day"]
+    assert study["start"].endswith("T18:00:00Z") and study["end"].endswith("T19:30:00Z") and not study["all_day"]
     assert any(t.startswith("Ketamine safety: ") and t.endswith("(0.25 h)") for t in events)
     # Next time: nothing new, calendar unchanged -> not sent again.
     n = len(fake.calls)

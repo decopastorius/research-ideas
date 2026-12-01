@@ -330,6 +330,13 @@ elsewhere). Check it, as with any entry: CRA treats manuscript writing
 and administration as not SR&ED, so those are suggested as Not SR&ED. The suggestion uses simple
 keyword rules on this computer; the email text is never stored.
 
+**No double counting.** Email entries are a 15-minute estimate. When one overlaps time you
+recorded yourself (timer, manual entry, calendar, or work logged from file activity), it's removed
+and the email is added to that entry's description instead ("- Email 10:05: Subject (with …;
+topic …)"), noted in the entry's change history; your entry's times aren't changed. Email entries
+that overlap each other are merged into one. Email entries you've edited count as yours and are
+never removed. This is checked every couple of minutes and whenever you log or correct time.
+
 ### Gmail and Google Calendar (works with New Outlook)
 New Outlook for Mac can't be automated, so emails and your time calendar go through Gmail instead,
 using a small script in your own Google account. Set it up once from **Settings › Gmail and Google

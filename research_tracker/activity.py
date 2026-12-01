@@ -444,6 +444,8 @@ def covered(session, entries):
     for e in entries:
         if e["auto"] or e.get("kind") != "work":
             continue
+        if e.get("source") == "email" and not (e.get("history") or "").strip():
+            continue  # a 15-minute email guess doesn't account for a session of document work
         win = entry_window(e)
         if win is None:
             if e["date"] == session["date"]:

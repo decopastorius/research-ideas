@@ -7,7 +7,7 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import google, inbox, maildrop, mailimport, outlook, outlookmail, ris, template, timecal
+from . import google, inbox, maildrop, mailimport, outlook, outlookmail, overlap, ris, template, timecal
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -110,6 +110,10 @@ def refresh_after_change(response):
         if "/log" in request.path or "/timeline/" in request.path:
             try:
                 timecal.write_feed(g.store)  # keep the Outlook calendar of your time current
+            except OSError:
+                pass
+            try:
+                overlap.reconcile(g.store, g.store.project(key))  # a new or changed entry may cover email entries
             except OSError:
                 pass
             outlook.sync_soon(g.store, g.settings.get("outlook_calendar"))

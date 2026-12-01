@@ -299,6 +299,9 @@ def log_entries(store, proj, new_threads, now, minutes=DEFAULT_MINUTES):
             store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(), hours=hours,
                       start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email", activity=activity)
             made += 1
+    if made:
+        from . import overlap
+        overlap.reconcile(store, proj)  # never double-count time you recorded yourself
     return made
 
 
