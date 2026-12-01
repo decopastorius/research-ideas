@@ -166,6 +166,25 @@ def log_untimed(store, proj, msgs, now):
     return made
 
 
+def redo_entries(store, proj):
+    """Remove the email time entries you haven't changed, so the flow's next list recreates them (with the
+    current topic rules). Entries you edited are kept. Returns (removed, kept)."""
+    removed = kept = 0
+    for t in store.items(proj, "timeline"):
+        if t.get("source") != "email" or t.get("kind") != "work":
+            continue
+        if (t.get("history") or "").strip():
+            kept += 1
+            continue
+        store.delete_item(t)
+        removed += 1
+    mailimport.flag(proj, "timed", [])
+    if removed:
+        store.log(proj, f"Removed {removed} email time entr{'y' if removed == 1 else 'ies'} to recreate them from the "
+                        "Outlook folder", "milestone")
+    return removed, kept
+
+
 def scan(store, extra_folder="", now=None):
     """Read every project's Log email folder (and the optional shared folder). Returns (emails, entries)."""
     emails = entries = 0

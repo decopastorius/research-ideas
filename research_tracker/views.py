@@ -335,6 +335,16 @@ def automate():
                            extra=g.settings.get("maildrop_folder", ""))
 
 
+@bp.route("/p/<key>/emails/redo", methods=("POST",))
+def redo_email_entries(key):
+    proj = get_project(key, write=True)
+    removed, kept = maildrop.redo_entries(g.store, proj)
+    flash(f"Removed {removed} email time entr{'y' if removed == 1 else 'ies'}"
+          + (f" (kept {kept} you had edited)" if kept else "")
+          + ". The flow's next run (within 15 minutes) recreates them with the new topics.")
+    return redirect(url_for("views.automate", project=key))
+
+
 @bp.route("/automate/check", methods=("POST",))
 def automate_check():
     emails, entries = maildrop.scan(g.store, g.settings.get("maildrop_folder"))

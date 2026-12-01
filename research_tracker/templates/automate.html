@@ -69,6 +69,15 @@
     <input type="hidden" name="back" value="{{ url_for('views.automate', project=project['key']) }}">
     <button class="btn">Check for new emails now</button>
   </form>
+  <h2>Start this project's email entries over</h2>
+  <p class="small">Removes this project's email time entries that you haven't edited; the flow's next run recreates
+    them, at the same times, with the current topic suggestions. Entries you edited are kept. Conversations aren't
+    touched.</p>
+  <form method="post" action="{{ url_for('views.redo_email_entries', key=project['key']) }}"
+        onsubmit="return confirm('Remove the unedited email time entries of {{ project['title']|e }} and recreate them?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn">Redo email time entries</button>
+  </form>
   {% else %}
   <p>No current projects yet.</p>
   {% endif %}

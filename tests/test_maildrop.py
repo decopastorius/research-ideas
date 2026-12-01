@@ -176,3 +176,37 @@ def test_topics():
     assert classify("Data extraction from CLIF") == ("Data", "Data Collection")
     assert classify("Hello", "Can we meet on Zoom next week?") == ("Meeting", "Study Design")
     assert classify("Hi") == ("Planning/Methods", "Study Design")  # nothing to go on
+
+
+def test_redo_email_entries(tmp_path, toronto):
+    import csv, sys
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_app import Client, make_app
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    key = c.new_project("Maureen", status="active")
+    store = Store([str(root)], "Alice")
+    proj = store.project(key)
+    folder = root / key / "Log email"
+    folder.mkdir(exist_ok=True)
+
+    def listing():
+        with open(folder / f"{time.time()}.csv", "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["subject", "from", "received", "message-id", "preview"])
+            w.writerow(["Hi", "m@x.org", "2026-05-01T13:00:00Z", "<a@x>", "Revised the inclusion criteria"])
+            w.writerow(["Thursday", "m@x.org", "2026-05-02T13:00:00Z", "<b@x>", "Manuscript draft attached"])
+        for f in folder.iterdir():
+            os.utime(f, (time.time() - 60,) * 2)
+        return maildrop.scan(store)
+
+    assert listing() == (2, 2)
+    entries = {t["date"]: t for t in store.items(proj, "timeline") if t.get("source") == "email"}
+    store.amend_time_entry(proj, entries["2026-05-02"], {"hours": 0.5})  # one you corrected
+    r = c.post(f"/p/{key}/emails/redo")
+    assert r.status_code == 302
+    left = [t for t in store.items(proj, "timeline") if t.get("source") == "email"]
+    assert [t["date"] for t in left] == ["2026-05-02"]  # the edited one stays
+    assert listing() == (0, 1)  # the next list recreates only the removed one
+    entries = {t["date"]: t for t in store.items(proj, "timeline") if t.get("source") == "email"}
+    assert sorted(entries) == ["2026-05-01", "2026-05-02"] and entries["2026-05-01"]["activity"] == "Study Design"
