@@ -116,10 +116,10 @@ def test_scheduled_flow_list(tmp_path, toronto):
     recent = ["TTE data", "Maureen <m@x.org>", "andre@sb.ca;joe@x.org", "", "2026-11-28T15:00:00Z", "<recent@x>"]
     write("20261201-090000.csv", [old_mail, recent])
     now = datetime(2026, 12, 1, 9, 5)
-    assert maildrop.scan(store, now=now) == (2, 1)  # first list: both join conversations, only the recent one is timed
+    assert maildrop.scan(store, now=now) == (2, 2)  # every email in the folder gets a time entry, old ones too
     assert os.listdir(folder) == []
-    timed = [t for t in store.items(proj, "timeline") if t.get("source") == "email"]
-    assert [(t["date"], t["start"]) for t in timed] == [("2026-11-28", "10:00")]
+    timed = sorted((t["date"], t["start"]) for t in store.items(proj, "timeline") if t.get("source") == "email")
+    assert timed == [("2026-06-01", "09:00"), ("2026-11-28", "10:00")]
     assert {d["topic"] for d in store.items(proj, "discussions")} == {"Email: Platelet protocol, draft 1", "Email: TTE data"}
     # Next lists: the same emails again are ignored; an old email moved in now is timed at its received time.
     moved_in = ["Echo reading", "Joe <joe@x.org>", "andre@sb.ca", "", "2026-03-10T14:00:00Z", "<moved@x>"]
@@ -128,6 +128,51 @@ def test_scheduled_flow_list(tmp_path, toronto):
     write("20261201-093000.csv", [old_mail, recent, moved_in])
     assert maildrop.scan(store, now=now) == (0, 0)
     timed = sorted((t["date"], t["start"]) for t in store.items(proj, "timeline") if t.get("source") == "email")
-    assert timed == [("2026-03-10", "10:00"), ("2026-11-28", "10:00")]
+    assert timed == [("2026-03-10", "10:00"), ("2026-06-01", "09:00"), ("2026-11-28", "10:00")]
     write("20261201-094500.csv", [])  # an empty folder: header only
     assert maildrop.scan(store, now=now) == (0, 0) and os.listdir(folder) == []
+
+
+def test_emails_listed_before_get_their_entries_once(tmp_path, toronto):
+    """Emails recorded earlier without a time entry get one now; ones that have an entry aren't doubled."""
+    import csv
+    from research_tracker import outlookmail
+    root = tmp_path / "root"
+    root.mkdir()
+    store = Store([str(root)], "Me")
+    key = store.create_project("Maureen", "", "active", "")
+    proj = store.project(key)
+    rec = lambda mid, when, subject: mailimport._record(mid, when, subject, [("Maureen", "m@x.org")], [], [])
+    a = rec("<a@x>", datetime(2026, 5, 1, 9, 0), "Protocol draft")
+    b = rec("<b@x>", datetime(2026, 11, 28, 10, 0), "TTE data")
+    new = mailimport.record_messages(store, proj, [a, b])
+    outlookmail.log_entries(store, proj, {k: v for k, v in new.items() if v[0]["id"] == "<b@x>"}, datetime.now())
+    folder = root / key / "Log email"
+    folder.mkdir()
+    with open(folder / "list.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["subject", "from", "received", "message-id", "preview"])
+        w.writerow(["Protocol draft", "m@x.org", "2026-05-01T13:00:00Z", "<a@x>", "Attached the revised inclusion criteria"])
+        w.writerow(["TTE data", "m@x.org", "2026-11-28T15:00:00Z", "<b@x>", ""])
+    old = time.time() - 60
+    os.utime(folder / "list.csv", (old, old))
+    assert maildrop.scan(store) == (0, 1)  # nothing new to the conversations; one missing entry made
+    entries = {t["date"]: t for t in store.items(proj, "timeline") if t.get("source") == "email"}
+    assert sorted(entries) == ["2026-05-01", "2026-11-28"]
+    assert entries["2026-05-01"]["activity"] == "Study Design" and "Topic: Methods" in entries["2026-05-01"]["text"]
+    assert "inclusion" not in entries["2026-05-01"]["text"]  # the email's text is never kept
+    with open(folder / "list2.csv", "w", newline="") as f:
+        f.write("subject,from,received,message-id\nProtocol draft,m@x.org,2026-05-01T13:00:00Z,<a@x>\n")
+    os.utime(folder / "list2.csv", (old, old))
+    assert maildrop.scan(store) == (0, 0)
+
+
+def test_topics():
+    from research_tracker.emailclass import classify
+    assert classify("RE: Manuscript draft for JAMA") == ("Manuscript", "Non-SR&ED")
+    assert classify("Cox model results") [1] in ("Data Analysis", "Preliminary Results")
+    assert classify("Inclusion criteria for the target trial") == ("Methods", "Study Design")
+    assert classify("REB amendment") == ("Ethics and admin", "Non-SR&ED")
+    assert classify("Data extraction from CLIF") == ("Data", "Data Collection")
+    assert classify("Hello", "Can we meet on Zoom next week?") == ("Meeting", "")
+    assert classify("Hi") == ("", "")

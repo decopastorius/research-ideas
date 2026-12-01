@@ -322,6 +322,13 @@ within 15 minutes of each other share an entry, so moving a batch at once is fin
 Dropbox path and the exact text to paste. If your organization doesn't allow Outlook and Dropbox in
 one flow, the page explains the OneDrive alternative.
 
+**Every email in the folder counts.** Each gets a time entry (old emails included, each only once),
+and a suggested topic (Planning, Methods, Data, Analysis, Results, Conclusions, Manuscript, Ethics
+and admin, Meeting) with the matching SR&ED activity filled in, from the subject and, if the flow
+sends it, the first lines of the email. Check it, as with any entry: CRA treats manuscript writing
+and administration as not SR&ED, so those are suggested as Not SR&ED. The suggestion uses simple
+keyword rules on this computer; the email text is never stored.
+
 ### Gmail and Google Calendar (works with New Outlook)
 New Outlook for Mac can't be automated, so emails and your time calendar go through Gmail instead,
 using a small script in your own Google account. Set it up once from **Settings › Gmail and Google

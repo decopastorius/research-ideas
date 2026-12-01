@@ -11,9 +11,11 @@ a small text file into the project's `Log email` folder in Dropbox:
     message-id: <abc@x.org>
     moved: 2026-12-01T16:30:12Z
 
-(only those lines, never the message text). The desktop app reads these files, adds a 15-minute time
-entry starting when the email was received (emails of one conversation within 15 minutes share one
-entry; the move time is used only if an email has no date), adds the email to the
+(only those lines; a scheduled flow writes the same as a CSV table, optionally with a "preview" column,
+the first lines of the text, used to suggest a topic and never kept). The desktop app reads these files,
+gives every email in the folder a 15-minute time entry starting when it was received (emails of one
+conversation within 15 minutes share one entry; old emails included, each only once), suggests its
+topic and SR&ED activity (emailclass.py), adds the email to the
 project's conversations, and deletes the file. Files a flow writes to another synced folder (e.g. in
 OneDrive) work too, if they also have a line `project: <project folder name>`; set that folder in
 Settings.
@@ -26,7 +28,6 @@ from . import mailimport, outlookmail
 
 FOLDER = "Log email"
 EXTS = (".txt", ".md", ".csv", "")
-BACKFILL_DAYS = 7  # the first list from a scheduled flow: older emails join the conversations without time entries
 FIELDS = ("project", "subject", "from", "to", "cc", "received", "message-id", "moved")
 
 
@@ -102,7 +103,7 @@ def read_all(path):
 def log_files(store, proj, files, now=None):
     """Log the emails described by `files` in project `proj`, then delete the files. Returns (emails, entries)."""
     now_ts = datetime.now().timestamp()  # real time: is a file still being synced?
-    msgs, done, listed = [], [], False
+    msgs, done = [], []
     for path in files:
         if not _settled(path, now_ts):
             continue
@@ -111,32 +112,58 @@ def log_files(store, proj, files, now=None):
         except (OSError, ValueError):
             continue
         done.append(path)
-        listed = listed or path.lower().endswith(".csv")
         for d in found:
             if not d.get("subject") and not d.get("from"):
                 continue  # not one of ours: record nothing
             moved = _time(d.get("moved")) or datetime.fromtimestamp(os.path.getmtime(path))
             rec = mailimport._record(d.get("message-id", ""), _time(d.get("received")) or moved, d.get("subject", ""),
                                      _people(d.get("from")), _people(d.get("to")), _people(d.get("cc")))
+            rec["preview"] = d.get("preview", "")  # first lines of the text, if the flow sends them: used, never kept
             msgs.append(rec)  # dated when received (the move time only if the email has no date)
     when = now or datetime.now()
-    first_list = listed and not mailimport.flag(proj, "listed")
     new = mailimport.record_messages(store, proj, msgs)
     emails = sum(len(v) for v in new.values())
-    if first_list:
-        # A scheduled flow's first list holds every email already in the folder: they join the project's
-        # conversations, but only recent ones get time entries (the rest weren't just filed).
-        cutoff = when - timedelta(days=BACKFILL_DAYS)
-        new = {k: [m for m in v if (m["when"] or when) >= cutoff] for k, v in new.items()}
-        new = {k: v for k, v in new.items() if v}
-        mailimport.flag(proj, "listed", True)
-    entries = outlookmail.log_entries(store, proj, new, when)
+    entries = log_untimed(store, proj, msgs, when)
     for path in done:
         try:
             os.remove(path)
         except OSError:
             pass
     return emails, entries
+
+
+def _email_windows(store, proj):
+    """(start, end) of the email time entries already in the project."""
+    out = []
+    for t in store.items(proj, "timeline"):
+        if t.get("source") == "email" and t.get("start") and t.get("end"):
+            try:
+                out.append((datetime.fromisoformat(f"{t['date']}T{t['start']}"), datetime.fromisoformat(f"{t['date']}T{t['end']}")))
+            except ValueError:
+                pass
+    return out
+
+
+def log_untimed(store, proj, msgs, now):
+    """Every email in the folder is SR&ED correspondence: give each one that has no time entry yet an entry,
+    at the time it was received (old emails included). Returns the number of entries made."""
+    timed = set(mailimport.flag(proj, "timed") or [])
+    windows = _email_windows(store, proj)
+    need, seen = {}, set()
+    for m in msgs:
+        if m["id"] in timed or m["id"] in seen:
+            continue
+        seen.add(m["id"])
+        t = (m["when"] or now).replace(second=0, microsecond=0)
+        if any(a <= t <= b for a, b in windows):
+            timed.add(m["id"])  # already covered by an entry made earlier
+            continue
+        need.setdefault(mailimport.thread_key(m["subject"]), []).append(m)
+    made = outlookmail.log_entries(store, proj, need, now)
+    timed |= {m["id"] for group in need.values() for m in group}
+    if timed:
+        mailimport.flag(proj, "timed", sorted(timed)[-50000:])
+    return made
 
 
 def scan(store, extra_folder="", now=None):

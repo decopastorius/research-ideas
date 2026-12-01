@@ -21,7 +21,7 @@ import subprocess
 import threading
 from datetime import datetime, timedelta
 
-from . import mailimport
+from . import emailclass, mailimport
 from .outlook import OutlookError, explain
 
 STATE = os.path.join(os.path.expanduser("~"), ".research-tracker", "outlook-mail.json")
@@ -293,8 +293,11 @@ def log_entries(store, proj, new_threads, now, minutes=DEFAULT_MINUTES):
             group = c["msgs"]
             subject = mailimport.clean_subject(group[0]["subject"]) or "(no subject)"
             text = f"Email: {subject}" + (f" ({len(group)} emails)" if len(group) > 1 else "") + f"\nWith: {_who(group)}"
+            topic, activity = emailclass.classify_group(group)
+            if topic:
+                text += f"\nTopic: {topic} (suggested from the email; check the activity)"
             store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(), hours=hours,
-                      start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email")
+                      start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email", activity=activity)
             made += 1
     return made
 

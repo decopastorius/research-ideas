@@ -67,9 +67,9 @@ def test_filed_emails_become_time_entries(tmp_path):
     work = sorted((t["date"], t["start"], t["end"], t["hours"], t["source"], t["activity"], t["text"].split("\n")[0])
                   for t in store.items(proj, "timeline") if t["kind"] == "work")
     assert work == [  # at the time each was received or sent, not when filed (11:30)
-        ("2026-12-01", "09:05", "09:20", 0.25, "email", "", "Email: Liver labs in CLIF"),
-        ("2026-12-01", "09:40", "09:55", 0.25, "email", "", "Email: Liver labs in CLIF"),
-        ("2026-12-01", "10:00", "10:15", 0.25, "email", "", "Email: REB amendment")]
+        ("2026-12-01", "09:05", "09:20", 0.25, "email", "Data Collection", "Email: Liver labs in CLIF"),
+        ("2026-12-01", "09:40", "09:55", 0.25, "email", "Data Collection", "Email: Liver labs in CLIF"),
+        ("2026-12-01", "10:00", "10:15", 0.25, "email", "Non-SR&ED", "Email: REB amendment")]
     topics = {d["topic"] for d in store.items(proj, "discussions")}
     assert topics == {"Email: Liver labs in CLIF", "Email: REB amendment"}
     assert mailimport.known_ids(proj) == {"<a@x>", "<b@x>", "<c@x>"}

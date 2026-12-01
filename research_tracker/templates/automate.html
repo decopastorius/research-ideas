@@ -32,13 +32,15 @@
       <strong>Fetch Only Unread Messages: No</strong>, <strong>Include Attachments: No</strong>, <strong>Top: 250</strong>.</li>
     <li><strong>+ › Add an action › Create CSV table</strong> (Data Operation). <strong>From:</strong> pick
       <em>value</em> (or "Response") from Get emails in the dynamic content list (lightning icon).
-      <strong>Columns: Custom</strong>, then add these six rows. Type the header; for the value, click
+      <strong>Columns: Custom</strong>, then add these rows (the last one, <em>preview</em>, is optional: the first lines
+      of the email, used on this Mac to suggest the email's topic and SR&amp;ED activity, then discarded). Type the header; for the value, click
       <strong>fx</strong>, paste the expression, and click <strong>Add</strong>:
       <table class="small">
         <tr><th>Header</th><th>Value (expression)</th></tr>
         {% for h, v in [("subject", "item()?['subject']"), ("from", "item()?['from']"), ("to", "item()?['toRecipients']"),
                         ("cc", "item()?['ccRecipients']"), ("received", "item()?['receivedDateTime']"),
-                        ("message-id", "item()?['internetMessageId']")] %}
+                        ("message-id", "item()?['internetMessageId']"),
+                        ("preview", "item()?['bodyPreview']")] %}
         <tr><td><code>{{ h }}</code></td><td><code>{{ v }}</code></td></tr>
         {% endfor %}
       </table></li>
@@ -51,9 +53,9 @@
       </ul></li>
     <li><strong>Save</strong> (it may be hidden under a banner at the top). To try it now: <strong>Test › Manually ›
       Test</strong> runs it once straight away.</li>
-    <li>The first list holds every email already in the folder: they're all added to the project's conversations, but
-      only those received in the last 7 days get time entries. After that, every email you move in gets one, at its
-      received time.</li>
+    <li>Every email in the folder becomes a 15-minute time entry at the time it was received, including emails that
+      were already there, each only once, with a suggested topic and SR&amp;ED activity for you to check. They're
+      also added to the project's conversations.</li>
     <li>If saving reports a <strong>data policy</strong> problem, use <strong>Create file (OneDrive for Business)</strong>
       into a folder such as <code>Research Tracker emails</code>, add a seventh column <code>project</code> with the value
       <code>'{{ project['key'] }}'</code>, and enter that folder's location on this Mac in Settings › <em>Extra folder
