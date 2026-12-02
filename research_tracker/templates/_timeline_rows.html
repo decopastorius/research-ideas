@@ -1,8 +1,12 @@
 {% for t in timeline %}
+{% set unchecked = not t['auto'] and t.get('source') in ('email', 'files', 'reconstructed') and not (t.get('history') or '').strip() %}
 <div class="tl {{ 'auto' if t['auto'] }} k-{{ t['kind'] }}">
+  {% if confirm_ok and unchecked %}<input type="checkbox" name="ids" value="{{ t['id'] }}" form="confirmform" class="confirm-box"
+    aria-label="Confirm this entry">{% endif %}
   <span class="date">{{ t['date'] }}</span>
   <span class="tl-text">{% if t['activity'] %}<span class="badge">{{ t['activity'] }}</span> {% endif %}{{ t['text'] }}{% if t['start'] %} <span class="muted small">{{ t['start'] }}–{{ t['end'] }}</span>{% endif %}
-    <span class="muted small">{% if t['hours'] %}· {{ '%g'|format(t['hours']) }} h {% endif %}{% if t['by'] %}· {{ t['by'] }}{% endif %}</span></span>
+    <span class="muted small">{% if t['hours'] %}· {{ '%g'|format(t['hours']) }} h {% endif %}{% if t['by'] %}· {{ t['by'] }}{% endif %}</span>{% if unchecked %}
+    <span class="badge" title="Made automatically ({{ t.get('source') }}); confirm it once you've checked it">to check</span>{% endif %}</span>
   {% if delete_ok and not t['auto'] %}
   <a class="small" href="{{ url_for('views.edit_log', key=project['key'], iid=t['id']) }}">Edit</a>
   <form method="post" action="{{ url_for('views.delete_log', key=project['key'], iid=t['id']) }}" class="inline">

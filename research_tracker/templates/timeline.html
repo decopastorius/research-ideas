@@ -26,10 +26,30 @@
 </section>
 {% endif %}
 
+{% if can_edit and unchecked %}
+<section class="card">
+  <form method="post" action="{{ url_for('views.confirm_entries', key=project['key']) }}" id="confirmform" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <strong>{{ unchecked }} automatic entr{{ 'y' if unchecked == 1 else 'ies' }} to check</strong>
+    <span class="muted small">(from emails, file activity or file history). Correct the ones that are wrong with Edit, tick the
+      ones that are right, and confirm them: they're then yours, kept as they are, and the check is noted in their history.</span>
+    <button type="button" class="btn small" id="tick-all">Tick all</button>
+    <button class="btn small primary">Confirm ticked</button>
+  </form>
+</section>
+<script>
+document.getElementById("tick-all").addEventListener("click", () => {
+  const boxes = [...document.querySelectorAll(".confirm-box")];
+  const on = boxes.some((b) => !b.checked);
+  boxes.forEach((b) => { b.checked = on; });
+});
+</script>
+{% endif %}
+
 {% for month, rows in months.items() %}
 <section class="card">
   <h2>{{ month }}</h2>
-  {% with timeline=rows, delete_ok=can_edit %}{% include "_timeline_rows.html" %}{% endwith %}
+  {% with timeline=rows, delete_ok=can_edit, confirm_ok=can_edit %}{% include "_timeline_rows.html" %}{% endwith %}
 </section>
 {% else %}
 <section class="card"><p class="muted">Nothing logged yet.</p></section>

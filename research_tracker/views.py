@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from flask import (
     Blueprint, Response, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for,
@@ -773,8 +773,10 @@ def timeline(key):
         months.setdefault(r["date"][:7] or "undated", []).append(r)
     hours = round(sum(r["hours"] or 0 for r in rows if not r["auto"]), 2)
     sred_hours = round(sum(r["hours"] or 0 for r in rows if not r["auto"] and r.get("activity") in SRED_ACTIVITIES), 2)
+    unchecked = sum(1 for r in rows if not r["auto"] and r.get("source") in ("email", "files", "reconstructed")
+                    and not (r.get("history") or "").strip())
     return render_template(
-        "timeline.html", project=proj, can_edit=proj["writable"], months=months,
+        "timeline.html", project=proj, can_edit=proj["writable"], months=months, unchecked=unchecked,
         show_auto=show_auto, total_hours=hours, sred_hours=sred_hours, today=today(), activities=ALL_ACTIVITIES,
     )
 
@@ -925,6 +927,21 @@ def dismiss_session(key, sid):
     proj = get_project(key, write=True)
     file_activity.dismiss(proj, sid)
     return redirect(url_for("views.dashboard"))
+
+
+@bp.route("/p/<key>/timeline/confirm", methods=("POST",))
+def confirm_entries(key):
+    """Confirm automatic entries you've checked: noted in their history, after which they're yours."""
+    proj = get_project(key, write=True)
+    wanted = set(request.form.getlist("ids"))
+    stamp = f"{datetime.now():%Y-%m-%d %H:%M} by {g.store.user or 'unknown'}: checked and confirmed"
+    n = 0
+    for t in g.store.items(proj, "timeline"):
+        if t["id"] in wanted and not t["auto"] and not (t.get("history") or "").strip():
+            g.store.save_item(proj, "timeline", {"history": stamp}, existing=t)
+            n += 1
+    flash(f"Confirmed {n} entr{'y' if n == 1 else 'ies'}." if n else "Tick the entries to confirm first.")
+    return redirect(url_for("views.timeline", key=key))
 
 
 @bp.route("/p/<key>/timeline/<iid>/delete", methods=("POST",))

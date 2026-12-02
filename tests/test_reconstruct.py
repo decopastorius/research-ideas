@@ -122,3 +122,29 @@ def test_dropbox_sign_in_link_and_pages(tmp_path, monkeypatch):
     c.post("/dropbox/connect", {"code": "abc"})
     assert dropboxapi.connected() and json.loads((tmp_path / "dropbox.json").read_text())["refresh_token"] == "R"
     assert "connected." in c.text("/settings")
+
+
+def test_confirm_automatic_entries_in_batch(tmp_path):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_app import Client, make_app
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    key = c.new_project("Maureen")
+    s = Store([str(root)], "Alice")
+    proj = s.project(key)
+    for i, src in enumerate(["reconstructed", "files", "email"]):
+        s.log(proj, f"auto {src}", kind="work", auto=False, when="2026-03-0%d" % (i + 1), hours=1, start="09:00",
+              end="10:00", source=src, activity="Study Design")
+    s.log(proj, "mine", kind="work", auto=False, when="2026-03-05", hours=1, start="09:00", end="10:00")
+    page = c.text(f"/p/{key}/timeline")
+    assert "3 automatic entries to check" in page and page.count('class="confirm-box"') == 3
+    ids = [t["id"] for t in s.items(proj, "timeline") if t["text"] in ("auto reconstructed", "auto files")]
+    c.c.post(f"/p/{key}/timeline/confirm", data={"csrf_token": "tok", "ids": ids})
+    entries = {t["text"]: t for t in s.items(proj, "timeline")}
+    assert "checked and confirmed" in entries["auto reconstructed"]["history"]
+    assert "checked and confirmed" in entries["auto files"]["history"] and not entries["auto email"]["history"]
+    assert "1 automatic entry to check" in c.text(f"/p/{key}/timeline")
+    # Confirmed entries are kept when rebuilding.
+    reconstruct._save(proj, {"entries": ids})
+    reconstruct.run(s, proj, date(2026, 1, 1), date(2026, 2, 1), None, "", NOW)
+    assert "auto reconstructed" in {t["text"] for t in s.items(proj, "timeline")}
