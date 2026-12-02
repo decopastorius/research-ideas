@@ -310,7 +310,7 @@ def build_sessions(events):
     out = []
     for s in sessions:
         evs = s["events"]
-        latest, flags = {}, {}
+        latest, flags, opened_at = {}, {}, {}
         for e in evs:  # one line per file: its last save in the session
             if e["kind"] == "file":
                 latest[e["path"]] = e["t"]
@@ -318,23 +318,26 @@ def build_sessions(events):
                     flags.setdefault(e["path"], set()).add("new")
                 if e.get("opened"):
                     flags.setdefault(e["path"], set()).add("opened")
+                    opened_at.setdefault(e["path"], e["t"])  # when it was first opened in this session
                 else:
                     flags.setdefault(e["path"], set()).add("saved")
         out.append({
             "id": s["id"], "date": s["_start"].date().isoformat(),
             "start": s["_start"].isoformat(timespec="seconds"), "end": s["_end"].isoformat(timespec="seconds"),
-            "files": [_file(p, t, flags.get(p, set())) for p, t in sorted(latest.items(), key=lambda x: x[1])],
+            "files": [_file(p, t, flags.get(p, set()), opened_at.get(p)) for p, t in sorted(latest.items(), key=lambda x: x[1])],
             "commits": [{"t": e["t"], "repo": e["repo"], "hash": e["hash"], "msg": e["msg"]} for e in evs if e["kind"] == "commit"],
         })
     return out
 
 
-def _file(path, t, flags):
+def _file(path, t, flags, opened_at=None):
     f = {"path": path, "t": t}
     if "new" in flags:
         f["new"] = True
     elif "saved" not in flags:
         f["opened"] = True  # opened (Office) but not saved
+    if opened_at:
+        f["opened_at"] = opened_at  # when an Office document was opened (it may also have been saved later)
     return f
 
 

@@ -33,8 +33,9 @@ def test_work_without_an_entry_gets_one(tmp_path):
     ])
     assert autolog.apply(store, proj, NOW) == (2, 0)
     w = work(store, proj)
+    # From 15 minutes before the first save to the last; a single save is the 15 minutes before it.
     assert [(t["start"], t["end"], t["hours"], t["activity"], t["source"]) for t in w] == [
-        ("09:10", "10:20", 1.17, "Study Design", "files"), ("15:00", "15:15", 0.25, "Preliminary Results", "files")]
+        ("08:55", "10:20", 1.42, "Study Design", "files"), ("14:45", "15:00", 0.25, "Preliminary Results", "files")]
     assert ("Files (from file activity): created 01_protocol/study_brief_v0.3.md; changed 01_protocol/decision_log.md; "
             "opened 02_literature/Perbet 2018.docx") in w[0]["text"]
     assert autolog.apply(store, proj, NOW) == (0, 0)  # nothing new: nothing changes
@@ -99,3 +100,26 @@ def test_activity_suggestions():
     assert s("08_admin/ethics/reb.pdf") == "Non-SR&ED"
     assert s("manuscript/draft.docx") == "Non-SR&ED"
     assert s("notes.txt") == "Study Design"
+
+
+def test_starts_when_a_document_was_opened(tmp_path):
+    store, proj = setup(tmp_path)
+    events(proj, [
+        {"t": "2026-12-02T13:02:00", "kind": "file", "path": "manuscript/Methods.docx", "opened": True},
+        {"t": "2026-12-02T13:50:00", "kind": "file", "path": "manuscript/Methods.docx"},
+    ])
+    autolog.apply(store, proj, NOW)
+    t = work(store, proj)[0]
+    assert (t["start"], t["end"]) == ("13:02", "13:50")
+
+
+def test_never_reaches_back_into_your_entry(tmp_path):
+    store, proj = setup(tmp_path)
+    store.log(proj, "Meeting", kind="work", auto=False, when="2026-12-02", hours=1, start="09:00", end="10:00",
+              activity="Study Design")
+    events(proj, [{"t": "2026-12-02T10:20:00", "kind": "file", "path": "01_protocol/notes.md"},  # 15 min before: 10:05
+                  {"t": "2026-12-02T11:00:00", "kind": "file", "path": "01_protocol/notes.md"}])
+    autolog.apply(store, proj, NOW)
+    overlap.reconcile(store, proj)
+    w = work(store, proj)
+    assert [(t["start"], t["end"]) for t in w] == [("09:00", "10:00"), ("10:05", "11:00")]

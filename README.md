@@ -468,8 +468,9 @@ It records names, times and commit messages only. Then:
   - **if one of your time entries covers it,** a line `Files (from file activity): created …;
     changed …; opened …; commits …` is written into that entry's description (noted in its change
     history; your times aren't changed);
-  - **if none does,** a time entry is made for it, from the first to the last save (at least 15
-    minutes), with the files in its description and an activity suggested from where they are
+  - **if none does,** a time entry is made for it: from when a Word/Excel/PowerPoint document was
+    opened, or else 15 minutes before the first save (a save ends a stretch of work), to the last
+    save, never reaching back into an entry of yours; with the files in its description and an activity suggested from where they are
     (`01_protocol`, `02_literature` → Study Design, `03_synthetic_data` → Data Collection, `04_code`
     and commits → Data Analysis, `05_sandbox` → Experimentation, `06_results` → Preliminary Results,
     `07_SRED_documentation`, `08_admin`, manuscripts → Not SR&ED; otherwise Study Design). It grows

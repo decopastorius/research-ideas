@@ -4,8 +4,9 @@ Once a work session (saves, Office documents opened, commits) has been quiet for
 
 * if one of your time entries covers it, the files and commits are written into that entry's
   description, as one line "Files (from file activity): ..." (noted in its change history);
-* if none does, a time entry is made for it (from the first to the last save, at least 15
-  minutes), with the activity suggested from where the files are; it grows if the session does.
+* if none does, a time entry is made for it: from when an Office document was opened, or else 15
+  minutes before the first save (a save ends a stretch of work), to the last save; at least 15
+  minutes. The activity is suggested from where the files are; it grows if the session does.
   If you delete such an entry it isn't made again; edit it as you like (edited, it's yours).
 
 Like email entries, these automatic entries never overlap yours: overlap.py folds them into your
@@ -95,11 +96,24 @@ def _is_auto(t):
     return t.get("source") in ("email", SOURCE) and not (t.get("history") or "").strip()
 
 
-def _times(session):
-    start = datetime.fromisoformat(session["start"]).replace(second=0, microsecond=0)
+def _times(session, yours=()):
+    """(start, end) of the work: from when a document was opened, or else a little before the first save
+    (a save ends a stretch of work), to the last save. Never reaching back into an entry of yours."""
+    first = datetime.fromisoformat(session["start"]).replace(second=0, microsecond=0)
     end = datetime.fromisoformat(session["end"]).replace(second=0, microsecond=0)
-    end = max(end, start + timedelta(minutes=MIN_MINUTES))
-    end = min(end, start.replace(hour=23, minute=59))
+    opened = [datetime.fromisoformat(f.get("opened_at") or f["t"]).replace(second=0, microsecond=0)
+              for f in session["files"] if f.get("opened_at") or f.get("opened")]
+    if opened and min(opened) <= first:
+        start = min(opened)
+    else:
+        start = first - timedelta(minutes=MIN_MINUTES)
+    for t in yours:  # an entry of yours that ended just before: start after it
+        win = activity.entry_window(t)
+        if win and win[0] < first and start < win[1] <= first:
+            start = win[1]
+    start = max(start, first.replace(hour=0, minute=0))
+    if end - start < timedelta(minutes=MIN_MINUTES):
+        end = min(start + timedelta(minutes=MIN_MINUTES), start.replace(hour=23, minute=59))
     return start, end
 
 
@@ -123,7 +137,7 @@ def apply(store, proj, now=None):
     for s in sessions:
         if s["id"] in gone or activity.covered(s, yours):
             continue
-        start, end = _times(s)
+        start, end = _times(s, yours)
         text = activity.describe(s) + "\n" + files_line(s["files"], s["commits"])
         text += "\n(recorded automatically from file activity; check the activity)"
         hours = round((end - start).total_seconds() / 3600, 2)
