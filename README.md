@@ -356,7 +356,10 @@ The app keeps a list of changes in `_Time for Outlook.json` in your first projec
 entries to create in Outlook (new ones from the last 60 days), to update (edited) and to delete.
 One flow (for all projects) does exactly that twice a day and leaves a receipt per event in
 `_Outlook ids/` (the Outlook event's id), which the app reads, so each run only gets what changed
-since the last one, and a day without changes is a run of a few seconds. Entries older than 60 days
+since the last one, and a day without changes is a run of a few seconds. The flow runs in
+Microsoft's cloud (no VPN, laptop on or off), but skips a run while the Mac app hasn't yet read the
+previous run's receipts, so a laptop that was off never causes duplicates; changes catch up once
+it's on again. Entries older than 60 days
 that are already in Outlook stay there. Steps: Settings › *How to set up a flow* › **Your time in
 the Outlook calendar**. Use that calendar only for this.
 

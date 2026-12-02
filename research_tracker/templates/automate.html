@@ -89,6 +89,10 @@
     run only gets what changed since. Use a calendar only for this.</p>
   <ol>
     <li><strong>+ Create › Scheduled cloud flow</strong>, every <strong>12 Hour</strong>, name <em>RT calendar</em>.</li>
+    <li><strong>List files in folder</strong> (Dropbox): <code>{{ receipts }}</code>. Then a <strong>Condition</strong>:
+      (fx) <code>length(body('List_files_in_folder'))</code> <em>is greater than</em> <code>0</code>; in its
+      <strong>True</strong> branch, <strong>Terminate</strong> (Succeeded). This skips a run while the Mac app hasn't read the
+      last run's receipts yet (e.g. your laptop was off), so nothing is created twice.</li>
     <li><strong>Get file content using path</strong> (Dropbox): <code>{{ flow_file }}</code>.</li>
     <li><strong>Parse JSON</strong>. Content (fx): <code>json(base64ToString(body('Get_file_content_using_path')?['$content']))</code>.
       Schema: <code>{"type":"object","properties":{"create":{"type":"array"},"update":{"type":"array"},"delete":{"type":"array"}}}</code></li>
