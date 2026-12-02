@@ -71,7 +71,13 @@ def serve(background=False):
         s = settings_mod.load(app.config["SETTINGS_PATH"])
         return Store(s["roots"], s["name"]) if s["roots"] else None
 
-    activity.start_background(current_store, os.path.join(HOME, "activity-state.json"))
+    def main_store():
+        """The store, on the computer that does the automatic work (Settings: main computer); else None."""
+        if not settings_mod.load(app.config["SETTINGS_PATH"]).get("main_computer", True):
+            return None
+        return current_store()
+
+    activity.start_background(main_store, os.path.join(HOME, "activity-state.json"))
 
     def keep_feed_current():
         """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a
@@ -79,7 +85,7 @@ def serve(background=False):
         from research_tracker import google, maildrop, outlook, outlookflow, outlookmail, overlap, timecal
         while True:
             try:
-                store = current_store()
+                store = main_store()  # a second computer leaves this to the main one
                 if store:
                     prefs = settings_mod.load(app.config["SETTINGS_PATH"])
                     maildrop.scan(store, prefs.get("maildrop_folder"))  # emails logged by a Power Automate flow

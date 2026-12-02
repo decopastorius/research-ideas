@@ -11,6 +11,10 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label>Your name <span class="muted small">recorded on timeline entries, so collaborators see who did what</span>
       <input name="name" value="{{ current['name'] }}" required autofocus></label>
+    <label class="check-label"><input type="checkbox" name="main_computer" value="1" {{ 'checked' if current.get('main_computer', True) }}>
+      This is my main computer <span class="muted small">(it does the automatic work: file activity, emails, the calendar
+      flow's changes, SR&amp;ED documents). Untick it on a second computer: that one then only shows and edits your
+      records and runs the timer, so the two never do the same work twice.</span></label>
     <label class="check-label"><input type="checkbox" name="delete_imported_email" value="1" {{ 'checked' if current.get('delete_imported_email', True) }}>
       Delete email exports after importing <span class="muted small">(only the date, subject and people are kept)</span></label>
     <label>Project folders <span class="muted small">one per line; new projects go in the first one</span>

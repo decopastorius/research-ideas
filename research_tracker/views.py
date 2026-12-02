@@ -107,7 +107,7 @@ def refresh_after_change(response):
     key = (request.view_args or {}).get("key")
     if request.method == "POST" and key and response.status_code < 400 and getattr(g, "store", None):
         refresh_overview(g.store.project(key))
-        if "/log" in request.path or "/timeline/" in request.path:
+        if ("/log" in request.path or "/timeline/" in request.path) and g.settings.get("main_computer", True):
             try:
                 timecal.write_feed(g.store)  # keep the Outlook calendar of your time current
                 outlookflow.sync(g.store)
@@ -514,7 +514,8 @@ def settings():
                      "delete_imported_email": bool(request.form.get("delete_imported_email")),
                      "outlook_calendar": request.form.get("outlook_calendar", "").strip(),
                      "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip(),
-                     "maildrop_folder": request.form.get("maildrop_folder", "").strip()}
+                     "maildrop_folder": request.form.get("maildrop_folder", "").strip(),
+                     "main_computer": bool(request.form.get("main_computer"))}
             settings_mod.save(path, saved)
             outlook.sync_soon(g.store, saved["outlook_calendar"])
             google.sync_soon(g.store, saved["google_url"], saved["google_key"])
@@ -572,13 +573,15 @@ def dashboard():
     recent.sort(key=lambda t: t["created"], reverse=True)
     pipeline = {s: [p for p in projects if p["status"] == s] for s in PROJECT_STATUSES}
     notes = inbox.list_notes(store)
+    main = g.settings.get("main_computer", True)
     if not tag:
         # Keep the phone-readable summaries current, including collaborators' changes.
         inbox.ensure_inbox(store.roots[0])
         for p in projects:
-            import_email(p)
+            if main:
+                import_email(p)
             refresh_overview(p)
-            if p["sred"] and p["writable"]:
+            if main and p["sred"] and p["writable"]:
                 for y in sred.years_to_generate():
                     try:
                         sred.generate(store, p, y)  # only writes documents whose content changed
@@ -591,7 +594,8 @@ def dashboard():
                               "Your records are fine.")
                         break
         try:
-            timecal.write_feed(store)
+            if main:
+                timecal.write_feed(store)
         except OSError:
             pass
         try:

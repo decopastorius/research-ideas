@@ -940,3 +940,30 @@ def test_sred_pdf_with_a_very_long_entry(tmp_path):
     doc = Document(str(root / key / "SR&ED" / "2026" / "273 Project records 2026.docx"))
     cells = " ".join(cl.text for t in doc.tables for r in t.rows for cl in r.cells)
     assert "Subject number 399" in cells  # the Word version keeps everything
+
+
+def test_second_computer_leaves_automatic_work_to_the_main_one(tmp_path):
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    key = c.new_project("P", sred="1")
+    path = tmp_path / "settings-Alice.json"
+    settings = json.loads(path.read_text())
+    settings["main_computer"] = False
+    path.write_text(json.dumps(settings))
+    c.post(f"/p/{key}/log", {"text": "Timer work", "date": "2026-12-02", "start": "09:00", "end": "10:00",
+                             "activity": "Study Design"})
+    c.get("/")
+    assert not (root / "_Time for Outlook.json").exists() and not (root / "_Time tracking.ics").exists()
+    assert not (root / key / "SR&ED").exists()
+    assert "Timer work" in c.text(f"/p/{key}/timeline")  # it still shows and edits everything
+    # The main computer does it.
+    settings["main_computer"] = True
+    path.write_text(json.dumps(settings))
+    c.post(f"/p/{key}/log", {"text": "More", "date": "2026-12-02", "start": "11:00", "end": "12:00"})
+    c.get("/")
+    assert (root / "_Time for Outlook.json").exists() and (root / key / "SR&ED").exists()
+    # The setting is kept when Settings are saved with the box ticked, and turned off when unticked.
+    c.post("/settings", {"name": "Alice", "roots": str(root), "main_computer": "1"})
+    assert json.loads(path.read_text())["main_computer"] is True
+    c.post("/settings", {"name": "Alice", "roots": str(root)})
+    assert json.loads(path.read_text())["main_computer"] is False

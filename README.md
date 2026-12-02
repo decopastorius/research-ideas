@@ -439,6 +439,14 @@ subscribing to outside calendars; if yours does, use batches.
 with only the entries not sent before. Open it with Outlook (right-click › Open With ›
 Microsoft Outlook).
 
+## More than one computer
+Install Research Tracker on each Mac you use; they share everything through Dropbox, including the
+running timer (start it on one, stop it on another, or on the phone) and the menu bar icon. Only
+one computer should do the automatic work (file activity, email logging, the calendar flow's
+changes, SR&ED documents): on every other one, open **Settings** and untick **This is my main
+computer**. Work you do on the other computer is still recorded: its files sync through Dropbox and
+the main computer picks them up, at their real save times, when it's on.
+
 ## Time tracking and file activity
 
 **Timer first.** On the phone's home screen, pick the project and tap **▶ Start**. The clock

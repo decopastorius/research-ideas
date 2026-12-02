@@ -26,7 +26,10 @@ def load(path):
             # Gmail / Google Calendar through your own Google script (google/ResearchTracker.gs)
             "google_url": data.get("google_url", ""), "google_key": data.get("google_key", ""),
             # Optional: a synced folder (e.g. OneDrive) where a Power Automate flow writes email files
-            "maildrop_folder": data.get("maildrop_folder", "")}
+            "maildrop_folder": data.get("maildrop_folder", ""),
+            # The computer that does the automatic work (file activity, emails, calendar, SR&ED documents).
+            # Untick on a second computer: it then only shows and edits records and runs the timer.
+            "main_computer": data.get("main_computer", True)}
 
 
 def save(path, data):
