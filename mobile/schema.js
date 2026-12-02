@@ -792,7 +792,8 @@ export const SCHEMA = {
      "timer",
      "calendar",
      "activity",
-     "email"
+     "email",
+     "files"
     ],
     "required": false,
     "ref": "",

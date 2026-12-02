@@ -268,8 +268,10 @@ class Watcher:
                     pdfnotes.capture(proj, e["path"])
         write_sessions(proj)
         if store is not None:
-            from . import worklog  # the day's work, with its files, into the lab notebook
-            worklog.write_recent(store, proj)
+            from . import autolog, overlap, worklog
+            autolog.apply(store, proj)  # sessions -> time entries, or into the entries that cover them
+            overlap.reconcile(store, proj)
+            worklog.write_recent(store, proj)  # the day's work, with its files, into the lab notebook
         return len(events)
 
     def scan_all(self, store, now=None):

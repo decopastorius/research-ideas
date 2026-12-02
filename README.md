@@ -464,10 +464,18 @@ The saves themselves count as activity, so reading-and-annotating time shows up 
 It records names, times and commit messages only. Then:
 - each time entry shows the files and commits made during it (15 minutes' slack either side),
   and the SR&ED time sheet and project records list them as evidence;
-- saves less than an hour apart form a work session; a session with no time entry appears under
-  **Work without a time entry** in both apps, about 30 minutes after you stop. **Log** it
-  (suggested times, a description from the file names and commit messages, and the activity)
-  or **Dismiss** it.
+- saves less than an hour apart form a work session. About 30 minutes after it ends:
+  - **if one of your time entries covers it,** a line `Files (from file activity): created …;
+    changed …; opened …; commits …` is written into that entry's description (noted in its change
+    history; your times aren't changed);
+  - **if none does,** a time entry is made for it, from the first to the last save (at least 15
+    minutes), with the files in its description and an activity suggested from where they are
+    (`01_protocol`, `02_literature` → Study Design, `03_synthetic_data` → Data Collection, `04_code`
+    and commits → Data Analysis, `05_sandbox` → Experimentation, `06_results` → Preliminary Results,
+    `07_SRED_documentation`, `08_admin`, manuscripts → Not SR&ED; otherwise Study Design). It grows
+    if the session goes on. Check its activity like any entry; delete it if it wasn't real work
+    (it won't come back); once you edit it, it's yours and is left alone. If you later record time
+    that covers it, it's folded into your entry.
 
 The log is kept in each project's `activity` folder. The app's own folders, hidden files and tool
 folders (`.git`, `node_modules`, `renv`, …) are ignored.
