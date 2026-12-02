@@ -173,6 +173,20 @@ Dropbox/Research Projects/
     timeline/…
 ```
 
+### Reconstructing earlier work
+For work done before Research Tracker watched a project (this year's, or a folder you've just
+added), open the project and choose **Reconstruct earlier work**. It rebuilds the record from
+sources with real dates: Dropbox's **version history** (every saved version of every file in the
+project folder; kept 180 days on most paid plans, longer on some) and the **commits** in its code
+repositories. Saves and commits become work sessions, as live file activity does: one covered by
+an entry of yours adds a line *Files (from file history): …* to it, any other becomes a time entry
+marked *reconstructed from file history*, with an activity suggested from the folders, to check.
+The period defaults to 1 January (or the project's start) until the app began watching it.
+
+Run it again any time (**Rebuild**): it removes the reconstructed entries you haven't edited and
+rebuilds them. The first time, the Mac app asks for its own Dropbox access (Settings › *Dropbox for
+the Mac app*: approve in Dropbox, paste the code it shows). Only names and dates are read.
+
 ### Projects that started before Research Tracker
 A project's **Started** date (on its Edit page, also on the phone) can be set to any earlier day.
 The app keeps the date the project was added separately, and notes the change on the timeline, so

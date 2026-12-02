@@ -93,7 +93,7 @@ def _save(proj, state):
 
 
 def _is_auto(t):
-    return t.get("source") in ("email", SOURCE) and not (t.get("history") or "").strip()
+    return t.get("source") in ("email", SOURCE, "reconstructed") and not (t.get("history") or "").strip()
 
 
 def _times(session, yours=()):

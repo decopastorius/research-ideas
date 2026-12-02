@@ -7,7 +7,7 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import google, inbox, maildrop, mailimport, outlook, outlookflow, outlookmail, overlap, ris, template, timecal
+from . import dropboxapi, google, inbox, maildrop, mailimport, outlook, outlookflow, outlookmail, overlap, reconstruct, ris, template, timecal
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -354,6 +354,70 @@ def redo_email_entries(key):
     return redirect(url_for("views.automate", project=key))
 
 
+@bp.route("/dropbox/connect", methods=("GET", "POST"))
+def dropbox_connect():
+    """Give the Mac app its own Dropbox access (to read file version history): paste the code Dropbox shows."""
+    back = request.values.get("back") or url_for("views.settings")
+    if request.method == "POST":
+        verifier = session_get("dropbox_verifier")
+        if not verifier:
+            flash("That sign-in expired: start again.")
+            return redirect(url_for("views.dropbox_connect", back=back))
+        try:
+            dropboxapi.finish_sign_in(request.form.get("code", ""), verifier)
+        except (dropboxapi.DropboxError, KeyError) as e:
+            flash(f"Couldn't connect to Dropbox: {e}")
+            return redirect(url_for("views.dropbox_connect", back=back))
+        flash("The Mac app is connected to Dropbox.")
+        return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("views.settings"))
+    link, verifier = dropboxapi.start_sign_in()
+    session_set("dropbox_verifier", verifier)
+    return render_template("dropbox_connect.html", link=link, back=back, connected=dropboxapi.connected())
+
+
+@bp.route("/dropbox/disconnect", methods=("POST",))
+def dropbox_disconnect():
+    dropboxapi.disconnect()
+    flash("The Mac app's Dropbox access was removed (you can also remove it at dropbox.com › Settings › Connected apps).")
+    return redirect(url_for("views.settings"))
+
+
+def session_get(name):
+    from flask import session
+    return session.get(name)
+
+
+def session_set(name, value):
+    from flask import session
+    session[name] = value
+
+
+@bp.route("/p/<key>/reconstruct", methods=("GET", "POST"))
+def reconstruct_page(key):
+    proj = get_project(key, write=True)
+    since, until = reconstruct.default_period(proj)
+    if request.method == "POST":
+        try:
+            since = date.fromisoformat(request.form.get("since") or since.isoformat())
+            until = date.fromisoformat(request.form.get("until") or until.isoformat())
+        except ValueError:
+            flash("Enter the dates as YYYY-MM-DD.")
+            return redirect(url_for("views.reconstruct_page", key=key))
+        if until <= since:
+            flash("The end date must be after the start date.")
+            return redirect(url_for("views.reconstruct_page", key=key))
+        box = dropbox_path(proj["path"])
+        make_client = dropboxapi.Client if (box and dropboxapi.connected()) else None
+        if reconstruct.run_in_background(g.store, proj, since, until, make_client, box):
+            flash("Reconstructing: this can take a few minutes. Reload this page to see when it's done.")
+        else:
+            flash("It's already running for this project.")
+        return redirect(url_for("views.reconstruct_page", key=key))
+    return render_template("reconstruct.html", project=proj, since=since, until=until,
+                           state=reconstruct.load_state(proj), running=reconstruct.running(proj),
+                           connected=dropboxapi.connected(), in_dropbox=bool(dropbox_path(proj["path"])))
+
+
 @bp.route("/automate/check", methods=("POST",))
 def automate_check():
     emails, entries = maildrop.scan(g.store, g.settings.get("maildrop_folder"))
@@ -465,6 +529,7 @@ def settings():
     return render_template(
         "settings.html", current=current, suggestion=settings_mod.suggested_root(), version=version,
         dropboxes=settings_mod.find_dropbox(), first_run=not current["roots"], outlook_mac=outlook.available(),
+        dropbox_connected=dropboxapi.connected(),
     )
 
 
@@ -1061,7 +1126,9 @@ def adopt():
                 stage = request.form.get(f"stage-{g.store.roots.index(f['root'])}", default_stage(f["root"]))
                 g.store.adopt_folder(f["path"], stage)
                 added += 1
-        flash(f"Added {added} project{'s' if added != 1 else ''}." if added else "No folders selected.")
+        flash(f"Added {added} project{'s' if added != 1 else ''}. To bring in the work done on "
+              f"{'them' if added != 1 else 'it'} before, open the project and choose Reconstruct earlier work."
+              if added else "No folders selected.")
         return redirect(url_for("views.dashboard") if added else url_for("views.adopt"))
     groups = [(i, r, default_stage(r), [(n, f) for n, f in enumerate(folders) if f["root"] == r])
               for i, r in enumerate(g.store.roots)]

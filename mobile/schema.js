@@ -793,7 +793,8 @@ export const SCHEMA = {
      "calendar",
      "activity",
      "email",
-     "files"
+     "files",
+     "reconstructed"
     ],
     "required": false,
     "ref": "",

@@ -235,7 +235,7 @@ TIMELINE = Entity(
         Field("activity", "SR&ED activity", "select", [""] + SRED_ACTIVITIES + [NON_SRED]),
         Field("start", "Start time"),
         Field("end", "End time"),
-        Field("source", "Source", "select", ["manual", "timer", "calendar", "activity", "email", "files"]),
+        Field("source", "Source", "select", ["manual", "timer", "calendar", "activity", "email", "files", "reconstructed"]),
         Field("text", "Text", "textarea"),
         # Edits to a time entry are appended here (when, who, what changed), never silently overwritten.
         Field("history", "Change history", "textarea"),

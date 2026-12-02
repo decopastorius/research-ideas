@@ -40,6 +40,10 @@
     {% endif %}
     <p id="adopt"><strong>Existing project folders:</strong> folders in your project folders that aren't tracked yet can be
       added as projects (nothing in them is moved or changed). <a href="{{ url_for('views.adopt') }}">Add existing folders</a></p>
+    <p id="dropbox"><strong>Dropbox for the Mac app</strong> (to reconstruct earlier work from version history):
+      {% if dropbox_connected %}connected. <a href="{{ url_for('views.dropbox_connect') }}">Reconnect</a>
+      <button class="btn small" formaction="{{ url_for('views.dropbox_disconnect') }}" formnovalidate>Disconnect</button>
+      {% else %}<a href="{{ url_for('views.dropbox_connect') }}">Connect</a>{% endif %}</p>
     <p id="automate"><strong>Log emails with Power Automate (New Outlook):</strong> move an email into a project's Outlook
       folder and it becomes a time entry. <a href="{{ url_for('views.automate') }}">How to set up a flow</a></p>
     <label>Extra folder for Power Automate email files <span class="muted small">(optional: only if your flow writes to

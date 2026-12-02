@@ -9,7 +9,7 @@ are never removed. Each change to one of your entries is noted in its change his
 """
 from datetime import datetime, timedelta
 
-AUTO_SOURCES = ("email", "files")  # emails; work sessions recorded from file activity (autolog.py)
+AUTO_SOURCES = ("email", "files", "reconstructed")  # emails; file activity (autolog.py); file history (reconstruct.py)
 
 
 def _window(t):
@@ -35,9 +35,9 @@ def is_auto(t):
 def _summary(t):
     """The absorbed entry as one line for a description: "Email 09:05: Subject (with Maria; topic Methods)"."""
     lines = (t.get("text") or "").splitlines()
-    if t.get("source") == "files":
-        files = next((l for l in lines if l.startswith("Files (from file activity): ")), lines[0] if lines else "")
-        return f"Work {t.get('start', '')}–{t.get('end', '')}: " + files.replace("Files (from file activity): ", "")
+    if t.get("source") in ("files", "reconstructed"):
+        files = next((l for l in lines if l.startswith("Files (from file")), lines[0] if lines else "")
+        return f"Work {t.get('start', '')}–{t.get('end', '')}: " + files.split("): ", 1)[-1]
     head = lines[0] if lines else "Email"
     if head.startswith("Email: "):
         head = head[len("Email: "):]
@@ -72,7 +72,7 @@ def reconcile(store, proj, now=None):
         wa = _window(a)
         best = max(((_overlap(wa, _window(m)), m) for m in mine if m["date"] == a["date"]),
                    key=lambda x: x[0], default=(timedelta(0), None))
-        if best[0] > timedelta(0) and a.get("source") == "files":
+        if best[0] > timedelta(0) and a.get("source") in ("files", "reconstructed"):
             store.delete_item(a)  # your entry covers it: autolog lists the files in your entry instead
             folded += 1
         elif best[0] > timedelta(0):

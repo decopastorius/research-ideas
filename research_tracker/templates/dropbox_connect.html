@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Connect Dropbox · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Connect the Mac app to Dropbox</h1>
+  <p>The Mac app reads your files directly from this computer. To reconstruct earlier work it also needs Dropbox's
+    <strong>version history</strong> (the date of every saved version of a file), which only Dropbox has. It reads only
+    names and dates.{% if connected %} <strong>It's connected already;</strong> do this again only to reconnect.{% endif %}</p>
+  <ol>
+    <li><a class="btn" href="{{ link }}" target="_blank" rel="noopener">Open Dropbox to allow access</a>
+      (sign in if asked, then <strong>Allow</strong>).</li>
+    <li>Dropbox shows a code. Copy it and paste it here:</li>
+  </ol>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <label>Code from Dropbox <input name="code" required autocomplete="off"></label>
+    <button class="btn primary">Connect</button>
+  </form>
+  <p class="muted small">The access stays on this computer (in ~/.research-tracker). Remove it any time in Settings, or at
+    dropbox.com › Settings › Connected apps.</p>
+</section>
+{% endblock %}

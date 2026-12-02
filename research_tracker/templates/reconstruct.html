@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Reconstruct earlier work · {{ project['title'] }}{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <p class="crumbs"><a href="{{ url_for('views.project', key=project['key']) }}">{{ project['title'] }}</a></p>
+  <h1>Reconstruct earlier work</h1>
+  <p>For work done before Research Tracker watched this project, it can rebuild the record from sources with real dates:
+    <strong>Dropbox's version history</strong> (every saved version of every file in the project folder) and the
+    <strong>commits</strong> in its code repositories. Saves and commits become work sessions, as live file activity does:</p>
+  <ul>
+    <li>a session covered by one of your time entries adds a line <em>Files (from file history): …</em> to that entry;</li>
+    <li>any other session becomes a time entry marked <em>reconstructed from file history</em>, with an activity suggested
+      from the folders, for you to check.</li>
+  </ul>
+  <p class="muted small">Running it again removes the reconstructed entries you haven't edited and rebuilds them, so you
+    can redo it after moving more files in or choosing other dates. Entries you've edited are kept. Dropbox keeps version
+    history for 180 days on most paid plans (longer on some): saves older than that aren't available.</p>
+
+  {% if not in_dropbox %}
+  <p class="warn">This project's folder isn't inside Dropbox on this Mac, so only code commits can be used.</p>
+  {% elif not connected %}
+  <p><strong>First, connect the Mac app to Dropbox</strong> (once): <a class="btn" href="{{ url_for('views.dropbox_connect', back=request.path) }}">Connect Dropbox</a>
+    <span class="muted small">Without it, only code commits are used.</span></p>
+  {% endif %}
+
+  {% if running %}
+  <p><strong>Running…</strong> Reload this page in a minute or two.</p>
+  {% else %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>From <input type="date" name="since" value="{{ since }}"></label>
+    <label>Until <span class="muted small">(by default, when Research Tracker started watching this project)</span>
+      <input type="date" name="until" value="{{ until }}"></label>
+    <button class="btn primary">{{ 'Rebuild' if state.get('last') else 'Reconstruct' }}</button>
+  </form>
+  {% endif %}
+
+  {% set last = state.get('last') %}
+  {% if last %}
+  <h2>Last run</h2>
+  {% if last.error %}<p class="small" style="color: var(--danger)">{{ last.at.replace('T', ' ')[:16] }}: {{ last.error }}</p>
+  {% else %}
+  <p class="small">{{ last.at.replace('T', ' ')[:16] }}, for {{ last.since }} to {{ last.until }}: {{ last.saves }} saved
+    versions{% if not last.dropbox %} (Dropbox not used){% endif %} and {{ last.commits }} commits, in {{ last.sessions }} work
+    sessions → <strong>{{ last.entries }} reconstructed entr{{ 'y' if last.entries == 1 else 'ies' }}</strong>, and
+    {{ last.noted }} of your entries given their file details.
+    <a href="{{ url_for('views.timeline', key=project['key']) }}">See the timeline</a></p>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

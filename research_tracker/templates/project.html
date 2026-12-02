@@ -42,6 +42,7 @@
     {% for key in order %}<a href="#{{ key }}">{{ entities[key].plural }} <span class="muted">{{ sections[key]|length }}</span></a>{% endfor %}
     <a href="#recent">Timeline</a>
     <p class="muted small folder">Folder:<br><code>{{ project['path'] }}</code></p>
+    {% if can_edit %}<p class="small"><a href="{{ url_for('views.reconstruct_page', key=project['key']) }}">Reconstruct earlier work</a></p>{% endif %}
     {% if can_edit and project['status'] in ('seed', 'exploring', 'active', 'writing', 'submitted') %}
     <p class="small"><a href="{{ url_for('views.automate', project=project['key']) }}">Log emails from an Outlook folder</a></p>
     {% endif %}
