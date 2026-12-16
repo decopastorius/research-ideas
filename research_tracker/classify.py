@@ -262,8 +262,20 @@ def apply(store, proj, now=None, learned=None):
     since = (now - timedelta(days=DAYS)).date().isoformat()
     events = activity.read_events(proj, (now - timedelta(days=DAYS + 1)).date().isoformat())
     changed = 0
+    all_events = None
     for t in entries:
-        if t["date"] < since or not open_to_suggestion(t):
+        if not open_to_suggestion(t):
+            continue
+        if t["date"] < since:
+            # Older entries: only one with no activity at all gets one (unclassified hours don't count)
+            if t.get("activity"):
+                continue
+            if all_events is None:
+                all_events = activity.read_events(proj, "2000-01-01")
+            act, conf, reason = suggestion_for(store, proj, t, entries, learned, all_events)
+            store.save_item(proj, "timeline", {"activity": act, "activity_by": "auto",
+                                               "activity_why": f"{reason} ({confidence_label(conf)} confidence)"}, existing=t)
+            changed += 1
             continue
         win = activity.entry_window(t)
         if win and win[1] > now - timedelta(minutes=SETTLE_MINUTES):

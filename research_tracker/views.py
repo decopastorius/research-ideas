@@ -896,8 +896,9 @@ def edit_project(key):
             if "started" in extra:
                 g.store.log(proj, f"Start date set to {started} (was {proj['started']})", "milestone")
             return redirect(url_for("views.project", key=key))
+    from . import sred_drafts
     return render_template("project_form.html", project=proj, statuses=PROJECT_STATUSES, extra_fields=PROJECT_FIELDS[1:],
-                           today=today())
+                           today=today(), drafted=[f for f in sred_drafts.FIELDS if sred_drafts.is_draft(proj, f)])
 
 
 @bp.route("/p/<key>/status", methods=("POST",))

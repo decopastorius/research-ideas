@@ -85,7 +85,7 @@ def serve(background=False):
         """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a
         Mac bring the chosen Outlook calendar up to date (also catches entries made on the phone)."""
         from research_tracker import (classify, google, maildrop, outlook, outlookflow, outlookfolders, outlookmail,
-                                      overlap, timecal)
+                                      overlap, sred_drafts, timecal)
         import traceback
 
         def step(name, fn, *args):
@@ -108,6 +108,7 @@ def serve(background=False):
                 step("Outlook mail (legacy)", outlookmail.scan_if_ready, store, prefs.get("outlook_mail_folder"))
                 step("Overlaps", overlap.reconcile_all, store)  # email entries never double-count time you recorded
                 step("Activity suggestions", classify.apply_all, store)
+                step("SR&ED drafts", sred_drafts.update_all, store)  # empty SR&ED fields of SR&ED projects
                 if prefs.get("auto_confirm"):
                     step("Auto-confirm", classify.auto_confirm_all, store)
                 step("Outlook calendar (legacy)", outlook.sync_if_ready, store, prefs.get("outlook_calendar"))

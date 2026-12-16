@@ -43,18 +43,43 @@ def test_summary(tmp_path):
     path = cra_report.write(store, [a, b], 2026, "Andre")
     assert path.endswith("SR&ED summaries/SR&ED summary 2026.docx") and os.path.exists(path[:-5] + ".pdf")
     t = text_of(path)
-    assert "SR&ED hours: 6.5" in t and "Other research hours (not SR&ED): 1" in t and "Not classified yet: 0.5" in t
-    assert "Ketamine safety | 5 | 1 | 0 | 6" in t and "Maureen TTE | 1.5 | 0 | 0.5 | 2" in t
+    # The entry with no activity got its most likely one first.
+    assert "SR&ED hours: 7" in t and "Other research hours (not SR&ED): 1" in t and "Not classified yet: 0" in t
+    assert "Ketamine safety | 5 | 1 | 0 | 6" in t and "Maureen TTE | 2 | 0 | 0 | 2" in t
     assert "Statistical/Mathematical Modeling | 3" in t
-    assert "2026-01-05 | 3.5 | 4" in t  # the week of 5 January: 2 + 1.5 SR&ED, plus 0.5 unclassified
+    assert "2026-01-05 | 4 | 4" in t  # the week of 5 January
     assert "Line 242: What scientific or technological uncertainties" in t
-    assert "Whether TTE findings change platelet thresholds." in t  # from the project's fields, as written
-    assert "Existing knowledge and standard practice could not establish whether Ketamine infusions raise ALP" in t
+    assert "Whether TTE findings change platelet thresholds." in t and "Your wording" in t
+    assert "It could not be established from existing knowledge or by applying standard methods whether ketamine" in t
     assert "the hypothesis that ketamine infusions raise ALP within 7 days was supported" in t
-    assert "April to June: statistical/mathematical modeling (3 h); analyses: Cox model of ALP rise" in t
-    assert "Line 202, start date: 2025-09-01" in t
-    assert "1 entry (0.5 h) has no activity" in t and "not yet reviewed" in t and "15 June 2028" in t
+    assert "From April to June 2026, the work was statistical/mathematical modeling (3 h); it included Cox model" in t
+    assert "Drafted by Research Tracker" in t and "Line 202, start date: 2025-09-01" in t
+    assert "not yet reviewed" in t and "Filing deadline" not in t and "claimant entity" not in t
     assert "Lines 270 to 282" in t and "hypotheses: 1" in t
+    # The drafts were written into the projects' empty fields; your own wording was left alone.
+    from research_tracker import sred_drafts
+    ka, kb = store.project(a["key"]), store.project(b["key"])
+    assert ka["uncertainty"].startswith("The project set out to estimate liver injury") and sred_drafts.is_draft(ka, "uncertainty")
+    assert kb["uncertainty"] == "Whether TTE findings change platelet thresholds." and not sred_drafts.is_draft(kb, "uncertainty")
+
+
+def test_drafts_follow_records_until_you_edit_them(tmp_path):
+    from research_tracker import sred_drafts
+    store, root, a, b = setup(tmp_path)
+    sred_drafts.update(store, a, 2026)
+    a = store.project(a["key"])
+    assert "was supported" in a["advancements"]
+    store.save_item(a, "hypotheses", {"statement": "ALP rise is dose dependent", "status": "refuted"})
+    sred_drafts.update(store, store.project(a["key"]), 2026)
+    a = store.project(a["key"])
+    assert "dose dependent was refuted" in a["advancements"]  # untouched draft: kept up to date
+    store.update_project(a, advancements="My own words.")
+    store.save_item(store.project(a["key"]), "hypotheses", {"statement": "Something else", "status": "supported"})
+    sred_drafts.update(store, store.project(a["key"]), 2026)
+    a = store.project(a["key"])
+    assert a["advancements"] == "My own words." and not sred_drafts.is_draft(a, "advancements")
+    p = store.project(store.create_project("Not SR&ED", "", "active", ""))
+    assert sred_drafts.update(store, p) == [] and not store.project(p["key"])["uncertainty"]
 
 
 def test_page(tmp_path):

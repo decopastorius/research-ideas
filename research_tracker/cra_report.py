@@ -10,7 +10,7 @@ import os
 import re
 from datetime import date, timedelta
 
-from . import sred
+from . import sred, sred_drafts
 from .entities import ENTITIES, NON_SRED, SECTION_SRED_LINES, SRED_ACTIVITIES, SRED_LINES
 
 FOLDER = "SR&ED summaries"
@@ -21,8 +21,6 @@ LINE_TITLES = {
     "246": "What scientific or technological advancements did you achieve or attempt to achieve?",
 }
 FIELD_OF_SCIENCE = "3.03 Health sciences (or 3.02 Clinical medicine): check against CRA's list of field codes"
-QUARTERS = [("Q1", "January to March", ("01", "02", "03")), ("Q2", "April to June", ("04", "05", "06")),
-            ("Q3", "July to September", ("07", "08", "09")), ("Q4", "October to December", ("10", "11", "12"))]
 
 
 def _h(x):
@@ -55,61 +53,6 @@ def _bar(h, top, width=20):
     return "\u2588" * max(1 if h else 0, round(width * h / top)) if top else ""
 
 
-def draft_242(store, proj):
-    if (proj.get("uncertainty") or "").strip():
-        return proj["uncertainty"].strip(), False
-    hyps = [h["statement"] for h in store.items(proj, "hypotheses")]
-    aim = (proj.get("objectives") or proj.get("summary") or "").strip()
-    text = (f"The project set out to {aim[0].lower() + aim[1:] if aim else '[state the objective]'}"
-            .rstrip(".") + ". ")
-    if hyps:
-        text += ("Existing knowledge and standard practice could not establish whether "
-                 + "; whether ".join(h.rstrip(".") for h in hyps[:4]) + ". ")
-    text += ("[Add: what the knowledge base (literature, guidelines, your team's experience) did and did not show, "
-             "and why a competent professional in the field could not resolve this by routine methods.]")
-    return text, True
-
-
-def draft_244(store, proj, year, entries):
-    if (proj.get("work_performed") or "").strip():
-        return proj["work_performed"].strip(), False
-    analyses = store.items(proj, "analyses")
-    parts = []
-    for q, label, months in QUARTERS:
-        es = [e for e in entries if e["date"][5:7] in months]
-        if not es:
-            continue
-        acts = sred.hours_by([e for e in es if e["activity"] in SRED_ACTIVITIES], lambda e: e["activity"])
-        top = ", ".join(f"{a.lower()} ({_h(h)} h)" for a, h in sorted(acts.items(), key=lambda x: -x[1])[:3])
-        done = [a["title"] for a in analyses if (a.get("date") or sred.day(a["created"]))[:7] in
-                {f"{year}-{m}" for m in months}]
-        line = f"{label}: {top or 'work recorded'}"
-        if done:
-            line += "; analyses: " + "; ".join(done[:4])
-        parts.append(line + ".")
-    text = " ".join(parts) or "[No SR&ED work recorded in this year.]"
-    text += (" [Edit into a chronological account: the hypotheses tested, the experiments and analyses run, "
-             "what each showed and how it changed the next step.]")
-    return text, True
-
-
-def draft_246(store, proj):
-    if (proj.get("advancements") or "").strip():
-        return proj["advancements"].strip(), False
-    found = []
-    for h in store.items(proj, "hypotheses"):
-        if h["status"] in ("supported", "refuted", "revised"):
-            found.append(f"the hypothesis that {h['statement'].rstrip('.')[0].lower() + h['statement'].rstrip('.')[1:]} "
-                         f"was {h['status']}")
-    for a in store.items(proj, "analyses"):
-        if a.get("outcome") in ("supports", "refutes", "inconclusive") and a.get("result"):
-            found.append(f"{a['title']}: {a['result'].strip().rstrip('.')}")
-    text = ("The work established that " + "; ".join(found[:5]) + ". ") if found else ""
-    text += ("[Add: the new knowledge gained, including negative or inconclusive results, and how it advances what "
-             "was known before.]")
-    return text, True
-
-
 def evidence(store, proj, year):
     """[(line, label, what's on record)] for T661 lines 270-277."""
     counts = {k: len(store.items(proj, k)) for k in ENTITIES}
@@ -123,8 +66,16 @@ def evidence(store, proj, year):
 
 
 def build(store, projects, year, claimant="", today=None):
+    from . import classify
     today = today or date.today()
     year = int(year)
+    for p in projects:  # every entry gets its most likely activity; empty SR&ED fields get drafts
+        try:
+            classify.apply(store, p)
+            sred_drafts.update(store, store.project(p["key"]) or p, year)
+        except OSError:
+            pass
+    projects = [store.project(p["key"]) or p for p in projects]
     d = sred.Doc(f"SR&ED summary {year}", "summary", ", ".join(p["title"] for p in projects) or "(no projects)")
     per = {p["key"]: sred.work_entries(store.items(p, "timeline"), year) for p in projects}
     every = [e for es in per.values() for e in es]
@@ -174,12 +125,9 @@ def build(store, projects, year, claimant="", today=None):
     for p in projects:
         if not p.get("sred"):
             checks.append(f"{p['title']} isn't marked as an SR&ED project (Edit › SR&ED project).")
-    checks.append(f"Filing deadline: 15 June {year + 2} if you claim as an individual; for a corporation with a "
-                  f"31 December year end, 30 June {year + 2} (18 months after the year end).")
-    checks.append("Have the claimant entity confirmed (an individual or a professional corporation; hospitals and "
-                  "universities can't claim), and deduct any grants received for the work (government assistance).")
-    d.h("Before you file")
-    d.bullets(checks)
+    if checks:
+        d.h("Before you file")
+        d.bullets(checks)
 
     d.h("Hours by project")
     d.table(["Project", "SR&ED", "Not SR&ED", "Not classified", "Total"],
@@ -215,14 +163,17 @@ def build(store, projects, year, claimant="", today=None):
               ("Line 204, completion date", last if p["status"] in ("published", "parked") else "ongoing"),
               ("Line 206, field of science or technology", FIELD_OF_SCIENCE),
               ("SR&ED hours this year", _h(_split(es)[0]))])
-        for line, (text, drafted) in (("242", draft_242(store, p)), ("244", draft_244(store, p, year, es)),
-                                      ("246", draft_246(store, p))):
+        year_drafts = sred_drafts.drafts(store, p, year)
+        for line, field in (("242", "uncertainty"), ("244", "work_performed"), ("246", "advancements")):
+            drafted = sred_drafts.is_draft(p, field) or not (p.get(field) or "").strip()
+            text = year_drafts[field] if drafted else p[field].strip()
             n = _words(text)
             d.p(f"Line {line}: {LINE_TITLES[line]}")
             d.p(text)
             d.p(f"{n} words (limit {LIMITS[line]}){' — over the limit' if n > LIMITS[line] else ''}"
-                + (". Drafted from the project's records: edit before filing (or fill in the project's SR&ED fields "
-                   "and it's used as written)." if drafted else ". From the project's SR&ED fields."), muted=True)
+                + (". Drafted by Research Tracker from the project's records: review it (project › Edit; once "
+                   "you change it, your wording is used)." if drafted else ". Your wording, from the project's SR&ED fields."),
+                muted=True)
         d.p("Lines 270 to 282, supporting evidence on record (tick these on the form):")
         d.table(["Line", "Evidence type", "On record"], [list(x) for x in evidence(store, p, year)], [10, 50, 40])
     return d

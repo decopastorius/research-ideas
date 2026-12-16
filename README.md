@@ -177,12 +177,17 @@ Dropbox/Research Projects/
 **Settings › SR&ED claim summary**: choose the tax year and the projects you'll claim, and it makes
 a Word document (and PDF) in `SR&ED summaries/`: SR&ED hours in total and as a share of all research
 hours, by project, by activity (overall and per project), by month and by week; a **Before you file**
-checklist (entries with no activity or unreviewed suggestions, reconstructed entries, the filing
-deadline, the claimant entity and grants); and for each project the T661 Part 2 entries: title,
-start and completion dates, a suggested field of science, drafts of lines 242, 244 and 246 with word
-counts against CRA's limits (your project's SR&ED fields are used as written where filled in, and
-otherwise a draft from its records is marked to edit), and the evidence types on record for lines
-270-277. The evidence itself stays in each project's folder, for an audit.
+checklist (suggestions not yet reviewed, reconstructed entries, entries without times); and for each
+project the T661 Part 2 entries: title, start and completion dates, a suggested field of science,
+lines 242, 244 and 246 with word counts against CRA's limits, and the evidence types on record for
+lines 270-277. First, every entry still without an activity gets its most likely one. The evidence
+itself stays in each project's folder, for an audit.
+
+**The SR&ED narrative drafts itself.** For a project marked as SR&ED, empty *Technological
+uncertainty*, *Work performed* and *Advancements* fields are filled with drafts from its records
+(objective, papers, hypotheses and their outcomes, analyses and results, the year's work by quarter
+and activity), marked as drafts on the Edit page. An untouched draft keeps up with the records;
+once you change it, it's yours and never overwritten, and the summary uses your wording.
 
 ### Checking projects, and merging two that are one
 **Settings › Check projects** lists every project with its Dropbox folder, its Outlook folder and

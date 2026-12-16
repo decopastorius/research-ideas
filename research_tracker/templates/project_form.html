@@ -29,6 +29,7 @@
       <summary>SR&amp;ED details</summary>
       {% for f in extra_fields %}
       <label>{{ f.label }} {% if f.help %}<span class="muted small">{{ f.help }}</span>{% endif %}
+        {% if drafted and f.name in drafted %}<span class="badge">drafted from your records: edit it to make it yours</span>{% endif %}
         <textarea name="{{ f.name }}" rows="4">{{ project[f.name] if project else '' }}</textarea></label>
       {% endfor %}
     </details>
