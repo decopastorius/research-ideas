@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Outlook folders · Research Tracker{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Outlook project folders</h1>
+  <p class="muted small">Every folder the email flow has sent so far, and the project its emails go to. Folders appear once
+    they've sent at least one email (the nightly flow sends all of them). A folder is linked by its name matching a
+    project, or by your choice here (kept in the project's <em>Outlook folder</em>, on its Edit page).</p>
+  {% if folders %}
+  <table class="small">
+    <tr><th>Outlook folder</th><th>Project</th><th>How</th><th>Last seen</th><th>Change</th></tr>
+    {% for f in folders %}
+    <tr>
+      <td><strong>{{ f.name }}</strong></td>
+      <td>{% if f.project %}<a href="{{ url_for('views.project', key=f.project['key']) }}">{{ f.project['title'] }}</a>
+        {% elif f.how == 'not a project' %}<span class="muted">not a project</span>{% else %}<span class="overdue">not linked: emails wait</span>{% endif %}</td>
+      <td class="muted">{{ {'name': 'same name', 'chosen': 'chosen by you', 'not a project': 'chosen by you'}.get(f.how, '') }}</td>
+      <td class="muted">{{ f.seen.replace('T', ' ')[:16] }}</td>
+      <td><form method="post" action="{{ url_for('views.link_outlook_folder') }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="folder" value="{{ f.name }}">
+        <input type="hidden" name="back" value="{{ url_for('views.outlook_folders_page') }}">
+        <select name="project" aria-label="Project for {{ f.name }}">
+          {% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if f.project and f.project['key'] == p['key'] }}>{{ p['title'] }}</option>{% endfor %}
+          <option value="_ignore" {{ 'selected' if f.how == 'not a project' }}>(not a project)</option></select>
+        <button class="btn small">Save</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">None yet: run the email flow (or its nightly copy) once.</p>{% endif %}
+</section>
+{% endblock %}

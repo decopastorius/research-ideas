@@ -36,6 +36,7 @@ def load_state(path=None):
         data = {}
     data.setdefault("unlinked", {})  # folder name -> {"seen": iso, "pending": [messages]}
     data.setdefault("ignored", [])
+    data.setdefault("folders", {})  # every folder seen: name -> {"seen": iso, "project": key or "", "emails": n}
     return data
 
 
@@ -125,9 +126,12 @@ def scan(store, state_path=None, now=None):
                 by_folder.setdefault(name, []).extend(pending)
     when = now or datetime.now()
     for name, msgs in by_folder.items():
+        proj = project_for(name, projects) if name not in state["ignored"] else None
+        seen = state["folders"].setdefault(name, {"emails": 0})
+        seen.update(seen=when.isoformat(timespec="seconds"), project=proj["key"] if proj else "")
+        seen["emails"] = max(seen.get("emails", 0), len(msgs))
         if name in state["ignored"]:
             continue
-        proj = project_for(name, projects)
         if proj is None:
             entry = state["unlinked"].setdefault(name, {"pending": []})
             entry["seen"] = when.isoformat(timespec="seconds")
@@ -160,4 +164,26 @@ def ignore(name, state_path=None):
     if name not in s["ignored"]:
         s["ignored"].append(name)
     s["unlinked"].pop(name, None)
+    save_state(s, state_path)
+
+
+def overview(store, state_path=None):
+    """[{name, project (dict or None), how ("name", "chosen", "not a project", ""), seen}] for every folder seen."""
+    s = load_state(state_path)
+    projects = [p for p in store.projects() if p["writable"]]
+    out = []
+    for name, info in sorted(s["folders"].items(), key=lambda x: x[0].lower()):
+        if name in s["ignored"]:
+            out.append({"name": name, "project": None, "how": "not a project", "seen": info.get("seen", "")})
+            continue
+        proj = project_for(name, projects)
+        how = ("chosen" if proj and _norm(proj["meta"].get("outlook_folder", "")) == _norm(name) else "name") if proj else ""
+        out.append({"name": name, "project": proj, "how": how, "seen": info.get("seen", "")})
+    return out
+
+
+def unignore(name, state_path=None):
+    s = load_state(state_path)
+    if name in s["ignored"]:
+        s["ignored"].remove(name)
     save_state(s, state_path)

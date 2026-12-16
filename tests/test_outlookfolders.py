@@ -105,3 +105,28 @@ def test_adopting_a_folder_reconstructs_its_earlier_work(tmp_path):
         time.sleep(0.1)
     last = reconstruct.load_state(proj)["last"]
     assert last["error"] == "" and last["dropbox"] is False  # ran (commits only: Dropbox not connected here)
+
+
+def test_overview_page_and_relinking(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_app import Client, make_app
+    monkeypatch.setattr(outlookfolders, "STATE", str(tmp_path / "state.json"))
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    ket = c.new_project("Ketamine safety and effectiveness")
+    mau = c.new_project("TTE for platelets")
+    s = Store([str(root)], "Alice")
+    drop(root, "Ketamine safety and effectiveness", [msg("A", "2026-12-15T15:00:00Z", "<a@x>")])
+    drop(root, "Maureen - Platelet threshold TTE", [msg("B", "2026-12-15T15:00:00Z", "<b@x>")])
+    drop(root, "Holding notes", [msg("C", "2026-12-15T15:00:00Z", "<c@x>")])
+    outlookfolders.scan(s)
+    page = c.text("/outlook-folders")
+    assert "same name" in page and "not linked: emails wait" in page
+    c.post("/outlook-folders/link", {"folder": "Maureen - Platelet threshold TTE", "project": mau, "back": "/outlook-folders"})
+    c.post("/outlook-folders/link", {"folder": "Holding notes", "project": "_ignore"})
+    rows = {f["name"]: f for f in outlookfolders.overview(s)}
+    assert rows["Maureen - Platelet threshold TTE"]["project"]["key"] == mau and rows["Maureen - Platelet threshold TTE"]["how"] == "chosen"
+    assert rows["Holding notes"]["how"] == "not a project" and rows["Ketamine safety and effectiveness"]["how"] == "name"
+    # Moving a folder to another project: it leaves the first one.
+    c.post("/outlook-folders/link", {"folder": "Maureen - Platelet threshold TTE", "project": ket})
+    assert s.project(mau)["meta"].get("outlook_folder", "") == "" and s.project(ket)["meta"]["outlook_folder"]

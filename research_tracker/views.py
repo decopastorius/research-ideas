@@ -411,11 +411,23 @@ def link_outlook_folder():
         flash(f"\u201c{name}\u201d won't be treated as a project folder.")
     else:
         proj = get_project(key, write=True)
+        outlookfolders.unignore(name)
+        for other in g.store.projects():  # a folder belongs to one project
+            if other["key"] != key and other["meta"].get("outlook_folder", "") == name and other["writable"]:
+                g.store.update_project(other, outlook_folder="")
         g.store.update_project(proj, outlook_folder=name)
         r = outlookfolders.scan(g.store)
         flash(f"Linked \u201c{name}\u201d to {proj['title']}: {r['entries']} time entr{'y' if r['entries'] == 1 else 'ies'} from "
               f"{r['emails']} email{'' if r['emails'] == 1 else 's'} so far.")
-    return redirect(url_for("views.dashboard") + "#outlook-folders")
+    back = request.form.get("back", "")
+    return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("views.dashboard") + "#outlook-folders")
+
+
+@bp.route("/outlook-folders")
+def outlook_folders_page():
+    """Every Outlook project folder the flow has sent, and the project each belongs to."""
+    projects = sorted((p for p in g.store.projects() if p["writable"]), key=lambda p: p["title"].lower())
+    return render_template("outlook_folders.html", folders=outlookfolders.overview(g.store), projects=projects)
 
 
 @bp.route("/p/<key>/reconstruct", methods=("GET", "POST"))

@@ -106,7 +106,8 @@
 <section class="card" id="outlook-folders">
   <h2>Outlook folders to link</h2>
   <p class="muted small">These folders under <em>1 Projects</em> in Outlook don't match a project yet. Link each to its
-    project (once): its emails then become time entries, including the ones already waiting.</p>
+    project (once): its emails then become time entries, including the ones already waiting.
+    <a href="{{ url_for('views.outlook_folders_page') }}">See all Outlook folders and their projects</a></p>
   {% for name, waiting in unlinked_folders %}
   <form method="post" action="{{ url_for('views.link_outlook_folder') }}" class="row">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

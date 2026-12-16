@@ -51,6 +51,8 @@
       {% if dropbox_connected %}connected. <a href="{{ url_for('views.dropbox_connect') }}">Reconnect</a>
       <button class="btn small" formaction="{{ url_for('views.dropbox_disconnect') }}" formnovalidate>Disconnect</button>
       {% else %}<a href="{{ url_for('views.dropbox_connect') }}">Connect</a>{% endif %}</p>
+    <p id="outlook-folders"><strong>Outlook project folders:</strong> which project each folder under 1 Projects belongs
+      to. <a href="{{ url_for('views.outlook_folders_page') }}">Check and change</a></p>
     <p id="automate"><strong>Log emails with Power Automate (New Outlook):</strong> move an email into a project's Outlook
       folder and it becomes a time entry. <a href="{{ url_for('views.automate') }}">How to set up a flow</a></p>
     <label>Extra folder for Power Automate email files <span class="muted small">(optional: only if your flow writes to
