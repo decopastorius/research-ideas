@@ -152,7 +152,7 @@ def apply(store, proj, now=None):
                 made += 1
             continue
         from . import classify, learning
-        act, why = classify.suggest_for_session(s, learned=learning.load(store), proj=proj)
+        act, why = classify.suggest_for_session(s, learned=learning.load(store, proj), proj=proj)
         iid = store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(), hours=hours,
                         start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source=SOURCE,
                         activity=act, activity_by="auto", activity_why=why)

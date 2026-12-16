@@ -147,7 +147,7 @@ def run(store, proj, since, until, client=None, dropbox_path="", now=None):
         text = (activity.describe(s) + "\n" + _line(s["files"], s["commits"]) +
                 f"\n(reconstructed from file history on {now:%Y-%m-%d}; check the times and activity)")
         from . import classify, learning
-        act, why = classify.suggest_for_session(s, events, learning.load(store), proj)
+        act, why = classify.suggest_for_session(s, events, learning.load(store, proj), proj)
         made.append(store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(),
                               hours=round((end - start).total_seconds() / 3600, 2), start=start.strftime("%H:%M"),
                               end=end.strftime("%H:%M"), source=SOURCE, activity=act, activity_by="auto",

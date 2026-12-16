@@ -257,7 +257,7 @@ def apply(store, proj, now=None, learned=None):
     """Suggest (or refresh) the activity of recent entries that are open to it. Returns how many changed."""
     from . import learning
     now = now or datetime.now()
-    learned = learned if learned is not None else learning.load(store)
+    learned = learned if learned is not None else learning.load(store, proj)
     entries = store.items(proj, "timeline")
     since = (now - timedelta(days=DAYS)).date().isoformat()
     events = activity.read_events(proj, (now - timedelta(days=DAYS + 1)).date().isoformat())
@@ -284,13 +284,11 @@ def apply(store, proj, now=None, learned=None):
 
 
 def apply_all(store, now=None):
-    from . import learning
-    learned = learning.load(store)
     n = 0
     for proj in store.projects():
         if proj["writable"]:
             try:
-                n += apply(store, proj, now, learned)
+                n += apply(store, proj, now)
             except OSError:
                 continue
     return n
@@ -405,3 +403,28 @@ def split_entry(store, proj, entry, plan, by_you=False, now=None):
                                                           f"split from the entry {span} (accepted suggestion)"}, existing=t)
         made.append(iid)
     return made
+
+
+AUTO_CONFIRM_AFTER = timedelta(hours=24)  # time to look at a suggestion yourself before it's confirmed for you
+
+
+def auto_confirm(store, proj, now=None):
+    """Confirm high-confidence suggestions older than a day (Settings: confirm confident suggestions)."""
+    now = now or datetime.now()
+    n = 0
+    for t in store.items(proj, "timeline"):
+        if (t["auto"] or t.get("kind") != "work" or t.get("activity_by") != "auto" or (t.get("history") or "").strip()
+                or "(high confidence)" not in (t.get("activity_why") or "") or t.get("split_offer")):
+            continue
+        win = activity.entry_window(t)
+        ended = win[1] if win else datetime.fromisoformat(t["date"] + "T23:59:00")
+        if now - ended < AUTO_CONFIRM_AFTER:
+            continue
+        store.save_item(proj, "timeline", {"history": f"{now:%Y-%m-%d %H:%M} by Research Tracker: confirmed "
+                                                      f"automatically ({t['activity']}, high confidence)"}, existing=t)
+        n += 1
+    return n
+
+
+def auto_confirm_all(store, now=None):
+    return sum(auto_confirm(store, p, now) for p in store.projects() if p["writable"])

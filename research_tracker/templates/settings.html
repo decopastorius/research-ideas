@@ -44,6 +44,9 @@
     {% endif %}
     <p id="adopt"><strong>Existing project folders:</strong> folders in your project folders that aren't tracked yet can be
       added as projects (nothing in them is moved or changed). <a href="{{ url_for('views.adopt') }}">Add existing folders</a></p>
+    <p id="learned"><strong>Activity suggestions:</strong> what they've learned from your corrections, how often
+      they're right, and confirming confident ones for you. <a href="{{ url_for('views.learned_page') }}">See and change</a></p>
+    {% if current.get('auto_confirm') %}<input type="hidden" name="auto_confirm" value="1">{% endif %}
     <p id="dropbox"><strong>Dropbox for the Mac app</strong> (to reconstruct earlier work from version history):
       {% if dropbox_connected %}connected. <a href="{{ url_for('views.dropbox_connect') }}">Reconnect</a>
       <button class="btn small" formaction="{{ url_for('views.dropbox_disconnect') }}" formnovalidate>Disconnect</button>

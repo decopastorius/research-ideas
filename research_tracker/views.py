@@ -508,7 +508,8 @@ def settings():
                      "outlook_calendar": request.form.get("outlook_calendar", "").strip(),
                      "outlook_mail_folder": request.form.get("outlook_mail_folder", "").strip(),
                      "maildrop_folder": request.form.get("maildrop_folder", "").strip(),
-                     "main_computer": bool(request.form.get("main_computer"))}
+                     "main_computer": bool(request.form.get("main_computer")),
+                     "auto_confirm": bool(request.form.get("auto_confirm"))}
             settings_mod.save(path, saved)
             outlook.sync_soon(g.store, saved["outlook_calendar"])
             google.sync_soon(g.store, saved["google_url"], saved["google_key"])
@@ -932,6 +933,27 @@ def dismiss_session(key, sid):
     return redirect(url_for("views.dashboard"))
 
 
+@bp.route("/learned", methods=("GET", "POST"))
+def learned_page():
+    """What the activity suggestions have learned from you, how often they're kept, and the auto-confirm switch."""
+    from . import learning
+    if request.method == "POST":
+        if request.form.get("action") == "reset":
+            learning.reset(g.store)
+            flash("Forgotten: suggestions are back to the starting rules.")
+        else:
+            path = current_app.config["SETTINGS_PATH"]
+            current = settings_mod.load(path)
+            current["auto_confirm"] = bool(request.form.get("auto_confirm"))
+            settings_mod.save(path, current)
+            flash("Confident suggestions will now be confirmed for you after a day." if current["auto_confirm"]
+                  else "Suggestions now wait for you to confirm them.")
+        return redirect(url_for("views.learned_page"))
+    return render_template("learned.html", stats=learning.stats(g.store), patterns=learning.patterns(g.store),
+                           corrections=learning.corrections(g.store), describe=learning.describe,
+                           auto_confirm=g.settings.get("auto_confirm", False))
+
+
 @bp.route("/p/<key>/timeline/<iid>/split", methods=("POST",))
 def split_entry(key, iid):
     """Accept a suggested split of a mixed entry into one entry per activity."""
@@ -954,8 +976,11 @@ def confirm_entries(key):
     wanted = set(request.form.getlist("ids"))
     stamp = f"{datetime.now():%Y-%m-%d %H:%M} by {g.store.user or 'unknown'}: checked and confirmed"
     n = 0
+    from . import learning
     for t in g.store.items(proj, "timeline"):
         if t["id"] in wanted and not t["auto"] and not (t.get("history") or "").strip():
+            if t.get("activity_by") == "auto" and t.get("activity"):
+                learning.learn(g.store, proj, t, t["activity"], confirmed=True)  # a suggestion you agreed with
             g.store.save_item(proj, "timeline", {"history": stamp}, existing=t)
             n += 1
     flash(f"Confirmed {n} entr{'y' if n == 1 else 'ies'}." if n else "Tick the entries to confirm first.")

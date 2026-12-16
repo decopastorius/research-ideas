@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Activity suggestions · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Activity suggestions</h1>
+  <p>When you leave the activity to Research Tracker ("Decide for me"), it suggests one from what you did: the files and
+    folders you worked in, what your code changes do, commit messages, emails and your note. Each time you change a
+    suggestion it learns from it; confirming one reinforces it.</p>
+
+  <h2>How often they're right</h2>
+  {% if stats.share_kept is none %}
+  <p class="muted">No suggestions reviewed yet. Correct or confirm a few on a project's timeline.</p>
+  {% else %}
+  <p>In the last 30 days you kept <strong>{{ stats.kept }}</strong> and changed <strong>{{ stats.changed }}</strong>:
+    <strong>{{ (stats.share_kept * 100)|round|int }}%</strong> right.
+    {% if stats.share_kept >= 0.9 and stats.kept + stats.changed >= 20 %}That's reliable enough to let confident ones be
+    confirmed for you.{% endif %}</p>
+  {% endif %}
+
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="check-label"><input type="checkbox" name="auto_confirm" value="1" {{ 'checked' if auto_confirm }}>
+      Confirm high-confidence suggestions for me after a day <span class="muted small">(each one's history says it was
+      confirmed automatically; you can still change it). Off: every suggestion waits for you.</span></label>
+    <button class="btn">Save</button>
+  </form>
+
+  <h2>What it has learned</h2>
+  {% if patterns %}
+  <table class="small">
+    <tr><th>Evidence</th><th>Project</th><th>Leans to</th></tr>
+    {% for feature, project, act, n in patterns %}
+    <tr><td>{{ describe(feature) }}</td><td>{{ project or 'all' }}</td>
+      <td>{{ 'more' if n > 0 else 'less' }} {{ act }} ({{ '%+.1f'|format(n) }})</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">Nothing yet: it uses the starting rules (reading papers → Study Design, cohort code → Data
+    Collection, models → Statistical/Mathematical Modeling, …).</p>{% endif %}
+
+  {% if corrections %}
+  <h2>Your recent reviews</h2>
+  <ul class="small">{% for c in corrections %}
+    <li>{{ c.at.replace('T', ' ')[:16] }} · {{ c.project }}: {% if c.suggested == c.chosen %}kept {{ c.chosen }}{% else %}{{ c.suggested or '(none)' }}
+      → <strong>{{ c.chosen }}</strong>{% endif %}{% if c.why %} <span class="muted">({{ c.why|join('; ') }})</span>{% endif %}</li>
+  {% endfor %}</ul>
+  {% endif %}
+
+  <form method="post" onsubmit="return confirm('Forget everything learned and go back to the starting rules?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="action" value="reset">
+    <button class="btn small">Forget what it learned</button>
+  </form>
+</section>
+{% endblock %}

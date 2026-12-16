@@ -94,6 +94,8 @@ def serve(background=False):
                     outlookmail.scan_if_ready(store, prefs.get("outlook_mail_folder"))  # emails filed to log
                     overlap.reconcile_all(store)  # email entries never double-count time you recorded
                     classify.apply_all(store)  # suggest activities (also for entries made on the phone)
+                    if prefs.get("auto_confirm"):
+                        classify.auto_confirm_all(store)  # confident suggestions, after a day
                     outlook.sync_if_ready(store, prefs.get("outlook_calendar"))  # ...and their entries into the calendar
                     timecal.write_feed(store)
                     outlookflow.sync(store)  # changes for the Power Automate calendar flow (New Outlook)

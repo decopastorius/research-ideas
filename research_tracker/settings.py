@@ -29,7 +29,9 @@ def load(path):
             "maildrop_folder": data.get("maildrop_folder", ""),
             # The computer that does the automatic work (file activity, emails, calendar, SR&ED documents).
             # Untick on a second computer: it then only shows and edits records and runs the timer.
-            "main_computer": data.get("main_computer", True)}
+            "main_computer": data.get("main_computer", True),
+            # Confirm high-confidence activity suggestions after a day without asking (off: you confirm them).
+            "auto_confirm": data.get("auto_confirm", False)}
 
 
 def save(path, data):
