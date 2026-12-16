@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Merge projects · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>Merge projects</h1>
+  <form method="get" class="small">
+    <label>Keep <select name="keep">{% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if p['key'] == keep['key'] }}>{{ p['title'] }}</option>{% endfor %}</select></label>
+    <label>and merge into it <select name="other">{% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if p['key'] == other['key'] }}>{{ p['title'] }}</option>{% endfor %}</select></label>
+    <button class="btn small">Swap or change</button>
+  </form>
+  <table class="small">
+    <tr><th></th><th>Keep: {{ keep['title'] }}</th><th>Merge in: {{ other['title'] }}</th></tr>
+    <tr><td>Dropbox folder</td><td><code>{{ keep['path'] }}</code></td><td><code>{{ other['path'] }}</code></td></tr>
+    <tr><td>Outlook folder</td><td>{{ k.outlook or '—' }}</td><td>{{ o.outlook or '—' }}</td></tr>
+    <tr><td>Time entries</td><td>{{ k.entries }}</td><td>{{ o.entries }}</td></tr>
+    <tr><td>Other records</td><td>{{ k.records }}</td><td>{{ o.records }}</td></tr>
+    <tr><td>Your own files</td><td>{{ k.files }}</td><td>{{ o.files }}</td></tr>
+  </table>
+  <p>Everything Research Tracker keeps for <strong>{{ other['title'] }}</strong> (time entries, emails, discussions, papers,
+    hypotheses, notes, its Outlook link, the earlier start date) moves to <strong>{{ keep['title'] }}</strong>, and its
+    empty fields are filled in. Entries keep their identity, so the Outlook calendar isn't disturbed. Nothing is deleted.
+    <em>Tip: keep the project whose Dropbox folder holds your real files.</em></p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="keep" value="{{ keep['key'] }}"><input type="hidden" name="other" value="{{ other['key'] }}">
+    <label class="check-label"><input type="radio" name="move_files" value="1" {{ 'checked' if o.files }}> Move its
+      {{ o.files }} own file{{ 's' if o.files != 1 }} into <code>{{ keep['path'].rsplit('/', 1)[-1] }}/{{ other['path'].rsplit('/', 1)[-1] }}/</code></label>
+    <label class="check-label"><input type="radio" name="move_files" value="" {{ 'checked' if not o.files }}> Set its folder aside in
+      <code>_Merged projects/</code> (nothing in it is used any more)</label>
+    <button class="btn primary">Merge</button>
+  </form>
+</section>
+{% endblock %}

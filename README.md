@@ -173,6 +173,16 @@ Dropbox/Research Projects/
     timeline/…
 ```
 
+### Checking projects, and merging two that are one
+**Settings › Check projects** lists every project with its Dropbox folder, its Outlook folder and
+its time entries, flags projects whose names suggest they're the same, and lists folders not
+tracked yet and Outlook folders not linked. **Merge** moves everything Research Tracker keeps for
+one project (time entries, emails, discussions, papers, hypotheses, notes, its Outlook link, the
+earlier start date, any fields the other lacks) into the one you keep; entries keep their identity,
+so the Outlook calendar isn't disturbed. Its Dropbox folder, with your files, is moved into the kept
+project's folder as a subfolder, or set aside in `_Merged projects/`; nothing is deleted. Keep the
+project whose folder holds your real files.
+
 ### Reconstructing earlier work
 For work done before Research Tracker watched a project (this year's, or a folder you've just
 added), open the project and choose **Reconstruct earlier work**. It rebuilds the record from

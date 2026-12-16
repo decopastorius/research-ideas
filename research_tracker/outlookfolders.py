@@ -187,7 +187,8 @@ STOP = {"and", "the", "of", "for", "in", "on", "a", "an", "to", "with", "de", "d
 
 
 def _words(text):
-    return {w for w in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(w) > 1 and w not in STOP}
+    words = {w for w in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(w) > 1 and w not in STOP}
+    return {w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w for w in words}  # platelets = platelet
 
 
 def best_guess(folder, projects):

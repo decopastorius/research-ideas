@@ -427,6 +427,57 @@ def link_outlook_folder():
     return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("views.dashboard") + "#outlook-folders")
 
 
+@bp.route("/projects/check")
+def projects_check():
+    """Every project next to its Dropbox folder and Outlook folder, with likely duplicates and loose folders."""
+    from . import merge as merge_mod
+    projects = sorted(g.store.projects(), key=lambda p: p["title"].lower())
+    folders = outlookfolders.overview(g.store)
+    outlook_of = {}
+    for f in folders:
+        if f["project"]:
+            outlook_of.setdefault(f["project"]["key"], []).append(f["name"])
+    rows = []
+    for p in projects:
+        work = [t for t in g.store.items(p, "timeline") if not t["auto"] and t.get("kind") == "work"]
+        named = p["meta"].get("outlook_folder", "")
+        rows.append({"project": p, "folder": os.path.relpath(p["path"], os.path.dirname(os.path.dirname(p["path"]))),
+                     "outlook": outlook_of.get(p["key"]) or ([named] if named else []), "entries": len(work),
+                     "hours": round(sum(t["hours"] or 0 for t in work), 1)})
+    return render_template("projects_check.html", rows=rows, duplicates=merge_mod.likely_duplicates(projects),
+                           loose=g.store.candidate_folders(),
+                           unlinked=[f for f in folders if not f["project"] and f["how"] != "not a project"])
+
+
+@bp.route("/projects/merge", methods=("GET", "POST"))
+def merge_projects():
+    """Merge one project into another (confirm first)."""
+    from . import merge as merge_mod
+    if not request.values.get("keep") or not request.values.get("other"):
+        flash("Choose the project to merge into.")
+        return redirect(url_for("views.projects_check"))
+    keep = get_project(request.values.get("keep", ""), write=True)
+    other = get_project(request.values.get("other", ""), write=True)
+    if keep["key"] == other["key"]:
+        flash("Choose two different projects.")
+        return redirect(url_for("views.projects_check"))
+    if request.method == "POST":
+        try:
+            r = merge_mod.merge(g.store, keep, other, move_files=bool(request.form.get("move_files")))
+        except (OSError, ValueError) as e:
+            flash(f"Couldn't merge: {e}")
+            return redirect(url_for("views.projects_check"))
+        flash(f"Merged \u201c{other['title']}\u201d into \u201c{keep['title']}\u201d: {r['items']} records moved; "
+              f"its own files are in {r['folder']}.")
+        return redirect(url_for("views.project", key=keep["key"]))
+    def counts(p):
+        return {"entries": sum(1 for t in g.store.items(p, "timeline") if not t["auto"] and t.get("kind") == "work"),
+                "records": sum(len(g.store.items(p, k)) for k in ENTITIES), "files": len(merge_mod.own_files(p)),
+                "outlook": p["meta"].get("outlook_folder", "")}
+    return render_template("merge.html", keep=keep, other=other, k=counts(keep), o=counts(other),
+                           projects=sorted(g.store.projects(), key=lambda p: p["title"].lower()))
+
+
 @bp.route("/outlook-folders")
 def outlook_folders_page():
     """Every Outlook project folder the flow has sent, and the project each belongs to."""
