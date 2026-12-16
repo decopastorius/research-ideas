@@ -345,5 +345,6 @@ class Store:
         """Add a timeline entry. Work entries may carry activity, start, end and source."""
         values = {"date": when or datetime.now().date().isoformat(), "kind": kind, "by": self.user,
                   "hours": hours, "auto": auto, "text": text}
-        values.update({k: v for k, v in time.items() if k in ("activity", "start", "end", "source") and v})
+        values.update({k: v for k, v in time.items()
+                       if k in ("activity", "start", "end", "source", "activity_by", "activity_why") and v})
         return self.save_item(proj, "timeline", values)

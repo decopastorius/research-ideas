@@ -30,8 +30,9 @@
 <section class="card">
   <form method="post" action="{{ url_for('views.confirm_entries', key=project['key']) }}" id="confirmform" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <strong>{{ unchecked }} automatic entr{{ 'y' if unchecked == 1 else 'ies' }} to check</strong>
-    <span class="muted small">(from emails, file activity or file history). Correct the ones that are wrong with Edit, tick the
+    <strong>{{ unchecked }} entr{{ 'y' if unchecked == 1 else 'ies' }} to check</strong>
+    <span class="muted small">(made from emails, file activity or file history, or with an activity suggested from
+      the work recorded). Correct the ones that are wrong with Edit, tick the
       ones that are right, and confirm them: they're then yours, kept as they are, and the check is noted in their history.</span>
     <button type="button" class="btn small" id="tick-all">Tick all</button>
     <button class="btn small primary">Confirm ticked</button>

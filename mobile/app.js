@@ -149,7 +149,7 @@ function timerSheet({ note = "", activity = "", title = "What are you working on
       <div class="activity-grid">${ACTIVITIES.map((a) => `<button type="button" class="chip ${a === activity ? "on" : ""} ${
         a === NON_SRED ? "non-sred" : ""}" data-a="${h(a)}">${h(a === NON_SRED ? "Not SR&ED" : a)}</button>`).join("")}</div>
       <div class="row-inline sheet-actions">
-        ${allowLater ? `<button type="button" class="btn" id="sheet-later">Decide later</button>` : ""}
+        ${allowLater ? `<button type="button" class="btn" id="sheet-later">Decide for me</button>` : ""}
         <button type="button" class="btn primary" id="sheet-ok">${h(confirm)}</button>
       </div></div>`;
     document.body.appendChild(wrap);
@@ -179,7 +179,7 @@ function renderTimer() {
   bar.innerHTML = `<button class="timer-info" id="timer-edit" aria-label="Edit running timer">⏱ <strong>${Math.floor(mins / 60)}h ${
     String(mins % 60).padStart(2, "0")}m</strong> · ${h(short(t.title, 22))}${t.note ? ` · ${h(short(t.note, 26))}` : ""}<br>
     ${t.activity ? `<span class="badge">${h(t.activity === NON_SRED ? "Not SR&ED" : t.activity)}</span>`
-      : `<span class="badge q">Choose activity</span>`}</button>
+      : `<span class="badge">activity: decided for you</span>`}</button>
     <button class="btn small primary" id="timer-stop">Stop</button>`;
   document.getElementById("timer-stop").onclick = stopTimer;
   document.getElementById("timer-edit").onclick = editTimer;
@@ -214,11 +214,6 @@ async function stopTimer() {
   let t = getTimer();
   if (!t) return toast("The timer was already stopped (on another device).");
   const ended = new Date();
-  if (!t.activity) {
-    const r = await timerSheet({ note: t.note, activity: "", title: "Which activity was this?", confirm: "Stop & save" });
-    if (!r) return; // closed: keep timing
-    t = { ...t, note: r.note, activity: r.activity };
-  }
   const started = new Date(t.started);
   const minutes = Math.max(1, Math.round((ended - started) / 60000));
   const proj = await repo.project(t.key);
@@ -234,7 +229,8 @@ async function stopTimer() {
     toast(`Logged ${Math.floor(minutes / 60)}h ${minutes % 60}m in ${short(proj.title, 30)}.`,
       { link: `#/p/${enc(proj.key)}/timeline/${enc(id)}`, linkText: "Edit", ms: 7000 });
     refreshTimeFeed();
-    rerenderIfIdle();
+    if (/^#?\/?$/.test(location.hash)) route(); // you just tapped Stop: show Start again at once
+    else rerenderIfIdle();
   } catch (e) { showError(e); }
 }
 
@@ -533,7 +529,7 @@ async function homeView() {
     ${recent.map(({ entry: t, project: p }) => `<a class="line" href="#/p/${enc(p.key)}/timeline/${enc(t.id)}">
       <span class="date">${t.start ? h(t.start) + (t.end ? `–${h(t.end)}` : "") : "—"}</span>
       <span>${h(t.text)}<br><span class="muted small">${h(short(p.title, 30))} · ${t.hours ? `${t.hours} h · ` : ""}${
-        t.activity ? h(activityLabel(t.activity)) : '<span class="overdue">choose activity</span>'}</span></span></a>`).join("")}
+        t.activity ? h(activityLabel(t.activity)) + (t.activity_by === "auto" && !t.history ? ' <span class="muted">(suggested)</span>' : "") : '<span class="muted">activity: decided for you</span>'}</span></span></a>`).join("")}
   </section>` : ""}
 
   ${pendingWork.length ? `<section class="card" id="unlogged"><h2>Work without a time entry</h2>

@@ -233,6 +233,10 @@ TIMELINE = Entity(
         Field("hours", "Hours", "number"),
         Field("auto", "Automatic", "checkbox"),
         Field("activity", "SR&ED activity", "select", [""] + SRED_ACTIVITIES + [NON_SRED]),
+        # "auto": suggested by Research Tracker from the work recorded (classify.py), with the reason in
+        # activity_why; empty: chosen by you. Confirming or editing an entry makes the activity yours.
+        Field("activity_by", "Activity chosen by", "select", ["", "auto"]),
+        Field("activity_why", "Why this activity"),
         Field("start", "Start time"),
         Field("end", "End time"),
         Field("source", "Source", "select", ["manual", "timer", "calendar", "activity", "email", "files", "reconstructed"]),

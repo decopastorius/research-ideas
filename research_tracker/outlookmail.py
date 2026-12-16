@@ -297,7 +297,8 @@ def log_entries(store, proj, new_threads, now, minutes=DEFAULT_MINUTES):
             if topic:
                 text += f"\nTopic: {topic} (suggested from the email; check the activity)"
             store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(), hours=hours,
-                      start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email", activity=activity)
+                      start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source="email", activity=activity,
+                      activity_by="auto", activity_why=f"email about {topic.lower()}" if topic else "email")
             made += 1
     if made:
         from . import overlap

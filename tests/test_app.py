@@ -830,16 +830,16 @@ def test_desktop_timer_start_change_stop(env):
     state = json.loads((root / "_Running timer.json").read_text())
     assert state["key"] == key and state["started"].endswith("Z")
     page = c.text(f"/p/{key}")
-    assert "timerbar" in page and "Choose activity" in page  # bar on every page
-    r = c.post("/timer/stop")
-    assert "stop=1" in r.headers["Location"]  # asks for the activity first
-    assert (root / "_Running timer.json").exists()
+    assert "timerbar" in page and "activity: decided for you" in page  # bar on every page
+    r = c.post("/timer/stop")  # no activity chosen: stops anyway, the activity is suggested later
+    assert not (root / "_Running timer.json").exists() and "/timeline/" in r.headers["Location"]
+    c.post("/timer", {"action": "start", "project": key, "note": "", "activity": ""})
     r = c.post("/timer", {"action": "stop", "note": "Cohort definition", "activity": "Study Design"})
     assert not (root / "_Running timer.json").exists()
     from research_tracker.store import Store
     s = Store([str(root)])
-    e = next(t for t in s.items(s.project(key), "timeline") if t["source"] == "timer")
-    assert e["text"] == "Cohort definition" and e["activity"] == "Study Design" and e["start"]
+    e = next(t for t in s.items(s.project(key), "timeline") if t["source"] == "timer" and t["text"] == "Cohort definition")
+    assert e["activity"] == "Study Design" and e["start"]
     assert "timerbar" not in c.text("/")
 
 
@@ -866,7 +866,7 @@ def test_menu_bar_text():
              "started": started.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
     title, status, on = menu_state(state, now=_dt(2026, 11, 30, 10, 23))
     assert title == "⏱ 1:23 · Statistical/Mathemati…" and status == "Statins: Cox model" and on
-    assert menu_state({**state, "activity": ""}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05 · choose activity"
+    assert menu_state({**state, "activity": ""}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05"  # decided for you later
     assert menu_state({**state, "activity": "Non-SR&ED"}, now=_dt(2026, 11, 30, 9, 5))[0] == "⏱ 0:05 · Not SR&ED"
 
 

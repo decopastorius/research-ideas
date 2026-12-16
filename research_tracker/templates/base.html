@@ -25,7 +25,7 @@
   <a href="{{ url_for('views.timer_page') }}">⏱ <strong id="timer-elapsed" data-started="{{ running_timer['started'] }}">{{ timer_elapsed }}</strong> · {{ running_timer['title'] }}
     {% if running_timer['note'] %}· {{ running_timer['note'] }}{% endif %}
     {% if running_timer['activity'] %}<span class="badge">{{ 'Not SR&ED' if running_timer['activity'] == 'Non-SR&ED' else running_timer['activity'] }}</span>
-    {% else %}<span class="badge q">Choose activity</span>{% endif %}</a>
+    {% else %}<span class="badge">activity: decided for you</span>{% endif %}</a>
   <form method="post" action="{{ url_for('views.timer_stop') }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="btn small primary">Stop</button>

@@ -91,7 +91,7 @@ def test_commits_without_dropbox(tmp_path):
     s = reconstruct.run(store, proj, date(2026, 1, 1), date(2026, 11, 1), None, "", NOW)
     assert (s["commits"], s["entries"], s["dropbox"]) == (1, 1, False)
     e = [x for x in store.items(proj, "timeline") if x["kind"] == "work"][0]
-    assert e["date"] == "2026-04-10" and e["activity"] == "Data Analysis" and "commits " in e["text"]
+    assert e["date"] == "2026-04-10" and e["activity"] == "Data Collection" and "commits " in e["text"]  # cohort code
 
 
 def test_default_period(tmp_path):
@@ -137,13 +137,13 @@ def test_confirm_automatic_entries_in_batch(tmp_path):
               end="10:00", source=src, activity="Study Design")
     s.log(proj, "mine", kind="work", auto=False, when="2026-03-05", hours=1, start="09:00", end="10:00")
     page = c.text(f"/p/{key}/timeline")
-    assert "3 automatic entries to check" in page and page.count('class="confirm-box"') == 3
+    assert "3 entries to check" in page and page.count('class="confirm-box"') == 3
     ids = [t["id"] for t in s.items(proj, "timeline") if t["text"] in ("auto reconstructed", "auto files")]
     c.c.post(f"/p/{key}/timeline/confirm", data={"csrf_token": "tok", "ids": ids})
     entries = {t["text"]: t for t in s.items(proj, "timeline")}
     assert "checked and confirmed" in entries["auto reconstructed"]["history"]
     assert "checked and confirmed" in entries["auto files"]["history"] and not entries["auto email"]["history"]
-    assert "1 automatic entry to check" in c.text(f"/p/{key}/timeline")
+    assert "1 entry to check" in c.text(f"/p/{key}/timeline")
     # Confirmed entries are kept when rebuilding.
     reconstruct._save(proj, {"entries": ids})
     reconstruct.run(s, proj, date(2026, 1, 1), date(2026, 2, 1), None, "", NOW)

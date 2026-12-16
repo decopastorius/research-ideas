@@ -22,7 +22,7 @@ def menu_state(state, now=None, title_chars=22):
     mins = running.elapsed_minutes(state, now or datetime.now())
     act = _label(state.get("activity") or "")
     short = act if len(act) <= title_chars else act[: title_chars - 1] + "…"
-    title = f"⏱ {mins // 60}:{mins % 60:02d}" + (f" · {short}" if act else " · choose activity")
+    title = f"⏱ {mins // 60}:{mins % 60:02d}" + (f" · {short}" if act else "")
     status = f"{state.get('title', '')}: {state.get('note') or act or 'running'}"
     return title, status, True
 
@@ -70,10 +70,7 @@ def run(get_store, url):
             store, state = self._state()
             if not state:
                 return
-            if not state.get("activity"):
-                webbrowser.open(url + "timer?stop=1")  # choose the activity first
-                return
-            running.stop(store)
+            running.stop(store)  # no activity chosen: suggested later from the work recorded
             self.refresh(None)
 
     TrackerMenu().run()

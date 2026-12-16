@@ -207,10 +207,7 @@ def timer_page():
 
 @bp.route("/timer/stop", methods=("POST",))
 def timer_stop():
-    state = running.load(g.store)
-    if state and not state.get("activity"):
-        return redirect(url_for("views.timer_page", stop="1"))  # ask for the activity first
-    done = running.stop(g.store)
+    done = running.stop(g.store)  # no activity chosen: Research Tracker suggests one from the work recorded
     if done:
         proj, entry_id = done
         flash(f"Logged in {proj['title']}.")
@@ -773,8 +770,8 @@ def timeline(key):
         months.setdefault(r["date"][:7] or "undated", []).append(r)
     hours = round(sum(r["hours"] or 0 for r in rows if not r["auto"]), 2)
     sred_hours = round(sum(r["hours"] or 0 for r in rows if not r["auto"] and r.get("activity") in SRED_ACTIVITIES), 2)
-    unchecked = sum(1 for r in rows if not r["auto"] and r.get("source") in ("email", "files", "reconstructed")
-                    and not (r.get("history") or "").strip())
+    unchecked = sum(1 for r in rows if not r["auto"] and (r.get("source") in ("email", "files", "reconstructed")
+                    or r.get("activity_by") == "auto") and not (r.get("history") or "").strip())
     return render_template(
         "timeline.html", project=proj, can_edit=proj["writable"], months=months, unchecked=unchecked,
         show_auto=show_auto, total_hours=hours, sred_hours=sred_hours, today=today(), activities=ALL_ACTIVITIES,
@@ -893,9 +890,15 @@ def edit_log(key, iid):
         if error:
             flash(error)
         else:
+            chosen = activity if activity in ALL_ACTIVITIES else ""
             changed = g.store.amend_time_entry(proj, entry, {
-                "date": when, "activity": activity if activity in ALL_ACTIVITIES else "",
-                "start": start, "end": end, "hours": hours, "text": text})
+                "date": when, "activity": chosen, "start": start, "end": end, "hours": hours, "text": text})
+            if chosen and entry.get("activity_by") == "auto":
+                fresh = g.store.item(proj, "timeline", iid)
+                from . import learning
+                learning.learn(g.store, proj, entry, chosen)  # what this correction (or confirmation) teaches
+                g.store.save_item(proj, "timeline", {"activity_by": "", "activity_why": ""} if chosen != entry["activity"]
+                                  else {"activity_by": ""}, existing=fresh)
             flash("Time entry corrected; the change is recorded in its history." if changed else "Nothing changed.")
             return redirect(url_for("views.timeline", key=key))
     return render_template("time_entry_form.html", project=proj, entry=entry, activities=ALL_ACTIVITIES,

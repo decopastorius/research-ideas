@@ -131,6 +131,7 @@ def test_mobile_end_to_end(tmp_path):
     timer = work["Protocol revisions"]
     assert timer["activity"] == "Study Design" and timer["source"] == "timer" and 1.45 <= timer["hours"] <= 1.55
     assert work["Department meeting"]["activity"] == "Non-SR&ED"
+    assert work["Reading papers"]["activity"] == "" and work["Reading papers"]["source"] == "timer"  # decided later
     assert work["Desktop session"]["activity"] == "Testing" and work["Desktop session"]["source"] == "timer"
     # The phone's calendar file is exactly what the desktop app would write (so they never fight over it).
     from research_tracker import timecal

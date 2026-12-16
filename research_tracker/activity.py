@@ -280,6 +280,8 @@ class Watcher:
             from . import autolog, overlap, worklog
             autolog.apply(store, proj)  # sessions -> time entries, or into the entries that cover them
             overlap.reconcile(store, proj)
+            from . import classify
+            classify.apply(store, proj)  # suggest activities from the work recorded
             worklog.write_recent(store, proj)  # the day's work, with its files, into the lab notebook
         return len(events)
 

@@ -1,0 +1,297 @@
+"""Suggest the CRA activity of a time entry from what was actually done during it.
+
+Evidence, all on this computer:
+
+* the files worked on (folder, file type, words in the name), weighted by how often they were saved;
+* what code changes do: the identifiers on the lines added in commits made during the entry, and in
+  code files changed but not committed yet (code files only; data files are never opened);
+* commit messages, the topics of emails folded into the entry, and your own words (timer note);
+* with nothing else to go on: what you've mostly been doing on that project lately.
+
+Each piece of evidence votes for activities: the starting votes (RULES) encode what kinds of work
+usually are (cohort code -> Data Collection, models -> Statistical/Mathematical Modeling, reading
+papers -> Study Design...), and learning.py adds what your corrections teach. The suggestion comes
+with the strongest reasons and a confidence. Only the activity and the reason are stored.
+"""
+import os
+import re
+import subprocess
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
+
+from . import activity
+from .entities import NON_SRED
+
+SD, DC, EX, TE, DA, SM, PR, CO, NS = ("Study Design", "Data Collection", "Experimentation", "Testing", "Data Analysis",
+                                      "Statistical/Mathematical Modeling", "Preliminary Results", "Conclusions", NON_SRED)
+
+FOLDERS = {
+    "01_protocol": {SD: 3}, "02_literature": {SD: 3}, "03_synthetic_data": {DC: 1, TE: 2}, "04_code": {DC: 0.5, DA: 0.5},
+    "05_sandbox": {EX: 3}, "06_results": {PR: 3}, "07_sred_documentation": {NS: 3}, "08_admin": {NS: 3},
+    "correspondence": {SD: 0.5},
+}
+EXTENSIONS = {".pdf": {SD: 1}, ".bib": {SD: 1}, ".ris": {SD: 1}, ".png": {PR: 1}, ".svg": {PR: 1}, ".tiff": {PR: 1},
+              ".pptx": {NS: 0.5, PR: 0.5}}
+WORDS = [  # (activity, words): a word in a file name, commit message, code change, email topic or your note
+    (DC, "cohort inclusion exclusion extract extraction linkage link merge join filter filters adt hospitalization "
+         "hospitalizations encounter encounters query queries sql variable variables crosswalk clif mcide dictionary "
+         "cleaning clean derive derived build assemble wrangle tidy pivot reshape dedupe flowchart strobe dataset"),
+    (SM, "model models modeling modelling regression glm coxph cox lme lmer glmer mixed logistic poisson fit fitting "
+         "survival hazard hazards propensity ipw iptw weights weighting gformula marginal bayes bayesian brms stan spline "
+         "splines gee gam emulation trial clone censor censoring"),
+    (DA, "analysis analyses analyse analyze estimate estimates sensitivity subgroup subgroups descriptive summary "
+         "summarise summarize stats statistics kaplan meier incidence prevalence rate rates crude adjusted tabulate"),
+    (TE, "test tests testing pytest assert asserts testthat validate validation check checks synthetic qc unittest "
+         "fixture fixtures expect"),
+    (PR, "plot plots figure figures fig ggplot savefig matplotlib table tables results result output outputs forest "
+         "table1 heatmap chart"),
+    (EX, "explore exploration exploratory sandbox prototype scratch try trial_run playground"),
+    (SD, "protocol sap brief design hypothesis hypotheses aims aim decision literature review reading read paper papers "
+         "index uncertainty methods method planning plan question questions knowledge"),
+    (CO, "conclusion conclusions interpretation interpret discussion implications"),
+    (NS, "manuscript draft submission journal abstract poster slides cover response reviewer reviewers reb ethics irb "
+         "agreement contract budget invoice grant funding sred t661 admin teaching lecture"),
+]
+TOPICS = {"planning": SD, "methods": SD, "planning/methods": SD, "data": DC, "analysis": DA, "results": PR,
+          "conclusions": CO, "manuscript": NS, "ethics and admin": NS, "meeting": SD}
+CODE_EXT = {".py", ".r", ".sql", ".ipynb", ".do", ".sas", ".jl", ".qmd", ".rmd", ".sh", ".m"}
+
+RULES = defaultdict(dict)  # feature -> {activity: votes}
+for _folder, _votes in FOLDERS.items():
+    RULES["dir:" + _folder].update(_votes)
+for _ext, _votes in EXTENSIONS.items():
+    RULES["ext:" + _ext].update(_votes)
+for _act, _words in WORDS:
+    for _w in _words.split():
+        RULES["w:" + _w][_act] = RULES["w:" + _w].get(_act, 0) + 2
+WEIGHTS = {"dir": 1.0, "ext": 0.5, "name": 1.0, "code": 0.3, "msg": 1.0, "topic": 1.5, "note": 2.0}
+
+
+def words(text):
+    """Lower-case words of a name or line, with snake_case and camelCase split (cohortFilter -> cohort, filter)."""
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text or "")
+    return [w for w in re.split(r"[^a-z0-9]+", text.lower()) if len(w) >= 2 and not w.isdigit()]
+
+
+# --------------------------------------------------------------------------- evidence -> features
+
+_diff_cache = {}
+
+
+def _added_lines(repo, args):
+    key = (repo, tuple(args))
+    if key not in _diff_cache:
+        try:
+            r = subprocess.run(["git", "-C", repo] + args, capture_output=True, text=True, timeout=30)
+            out = r.stdout if r.returncode == 0 else ""
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        lines = [l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")]
+        _diff_cache[key] = lines[:2000]
+    return _diff_cache[key]
+
+
+def code_words(proj, files, commits):
+    """Identifiers on the lines added by the commits, and in code files changed but not yet committed."""
+    out = []
+    for c in commits:
+        repo = os.path.join(proj["path"], c["repo"])
+        for line in _added_lines(repo, ["show", "--format=", "--unified=0", "--no-color", c["hash"]]):
+            out += words(line)
+    links = set(activity.linked_repos(proj["path"]))
+    for f in files:
+        top, _, inner = f["path"].partition("/")
+        if top in links and os.path.splitext(inner)[1].lower() in CODE_EXT:
+            for line in _added_lines(os.path.join(proj["path"], top), ["diff", "--unified=0", "--no-color", "HEAD", "--", inner]):
+                out += words(line)
+    return out
+
+
+def features(entry, evidence, proj=None):
+    """Weighted features of an entry: {feature: weight}, and a readable label for each."""
+    feats, labels = Counter(), {}
+
+    def add(kind, key, weight, label):
+        f = key
+        feats[f] += WEIGHTS[kind] * weight
+        labels.setdefault(f, label)
+
+    saves = Counter(f["path"] for f in evidence["files"])
+    for f in evidence["files"]:
+        path = f["path"]
+        n = max(1, f.get("saves", 1))
+        top = path.split("/")[0].lower() if "/" in path else ""
+        if top:
+            add("dir", "dir:" + top, n, f"files in {path.split('/')[0]}")
+        ext = os.path.splitext(path)[1].lower()
+        if ext:
+            add("ext", "ext:" + ext, n, f"{ext} files")
+        for w in words(os.path.splitext(os.path.basename(path))[0]):
+            add("name", "w:" + w, n, f"file {os.path.basename(path)}")
+    for c in evidence["commits"]:
+        for w in words(c["msg"]):
+            add("msg", "w:" + w, 1, f"commit “{c['msg']}”")
+    if proj is not None:
+        for w in code_words(proj, evidence["files"], evidence["commits"]):
+            add("code", "w:" + w, 1, f"code changes ({w})")
+    text = entry.get("text") or ""
+    for line in text.splitlines():
+        m = re.search(r"[Tt]opic:? ([A-Za-z/ ]+?)(?: \(|;|\)|$)", line)
+        if m and m.group(1).strip().lower() in TOPICS:
+            topic = m.group(1).strip().lower()
+            add("topic", "topic:" + topic, 1, f"email about {topic}")
+    note = _your_words(entry)
+    for w in words(note):
+        add("note", "w:" + w, 1, f"your note “{note[:40]}”")
+    return feats, labels
+
+
+def _your_words(entry):
+    """The part of the description you wrote (not lines the app added)."""
+    first = (entry.get("text") or "").split("\n", 1)[0]
+    if entry.get("source") in ("email", "files", "reconstructed") or first.startswith(("Worked on", "Read ", "Email:")):
+        return ""
+    if first.endswith("(timer)"):
+        return ""
+    return first
+
+
+# --------------------------------------------------------------------------- features -> activity
+
+def votes(feature, learned=None):
+    """{activity: share} for one feature: the starting votes plus what you've taught it."""
+    v = dict(RULES.get(feature, {}))
+    for act, n in ((learned or {}).get(feature) or {}).items():
+        v[act] = max(0.0, v.get(act, 0) + n)
+    total = sum(v.values())
+    return {a: n / total for a, n in v.items() if n > 0} if total > 0 else {}
+
+
+def suggest(feats, labels, learned=None, fallback=None):
+    """(activity, confidence 0-1, reason) from weighted features; `fallback` (activity, reason) when nothing votes."""
+    scores, why = Counter(), defaultdict(Counter)
+    for f, w in feats.items():
+        for act, share in votes(f, learned).items():
+            scores[act] += w * share
+            why[act][labels.get(f, f)] += w * share
+    if not scores:
+        if fallback:
+            return fallback[0], 0.3, fallback[1]
+        return SD, 0.2, "nothing recorded to go on (Study Design by default)"
+    act, top = scores.most_common(1)[0]
+    confidence = top / sum(scores.values())
+    if sum(feats.values()) < 2:
+        confidence *= 0.7  # little evidence
+    reasons = [r for r, _ in why[act].most_common(3)]
+    return act, round(confidence, 2), "; ".join(reasons)
+
+
+def confidence_label(c):
+    return "high" if c >= 0.65 else "medium" if c >= 0.45 else "low"
+
+
+def recent_habit(entries, project_days=14, today=None):
+    """(activity, reason) you've mostly recorded on this project lately, or None."""
+    today = today or datetime.now().date()
+    since = (today - timedelta(days=project_days)).isoformat()
+    hours = Counter()
+    for t in entries:
+        if not t["auto"] and t.get("kind") == "work" and t["date"] >= since and t.get("activity"):
+            hours[t["activity"]] += t.get("hours") or 0.25
+    if not hours:
+        return None
+    act = hours.most_common(1)[0][0]
+    return act, f"no files recorded; mostly {act} on this project lately"
+
+
+# --------------------------------------------------------------------------- applying suggestions
+
+AUTO_SOURCES = ("email", "files", "reconstructed")
+DAYS = 14
+SETTLE_MINUTES = 30  # wait this long after an entry ends: saves and commits just after it still count
+
+
+def open_to_suggestion(t):
+    """An entry whose activity Research Tracker may (re)suggest: no activity yet, or suggested before,
+    and not confirmed or edited by you since."""
+    if t["auto"] or t.get("kind") != "work":
+        return False
+    if not t.get("activity"):
+        return True  # no activity at all: its hours don't count until it has one
+    if (t.get("history") or "").strip():
+        return False
+    return t.get("activity_by") == "auto" or t.get("source") in AUTO_SOURCES
+
+
+def evidence_with_saves(proj, entry, events=None):
+    """Files (with how many times each was saved) and commits during an entry, from the activity log."""
+    win = activity.entry_window(entry)
+    if not win:
+        return {"files": [], "commits": []}
+    slack = timedelta(minutes=activity.TOLERANCE_MINUTES)
+    lo, hi = (win[0] - slack).isoformat(), (win[1] + slack).isoformat()
+    events = events if events is not None else activity.read_events(proj, (win[0] - slack).date().isoformat())
+    files, commits = {}, []
+    for e in events:
+        if not lo <= e["t"] <= hi:
+            continue
+        if e["kind"] == "file":
+            f = files.setdefault(e["path"], {"path": e["path"], "t": e["t"], "saves": 0})
+            f["saves"] += 1
+            f["t"] = max(f["t"], e["t"])
+        elif e["kind"] == "commit":
+            commits.append(e)
+    return {"files": list(files.values()), "commits": commits}
+
+
+def suggestion_for(store, proj, entry, entries=None, learned=None, events=None):
+    ev = evidence_with_saves(proj, entry, events)
+    feats, labels = features(entry, ev, proj)
+    act, conf, reason = suggest(feats, labels, learned, recent_habit(
+        [t for t in (entries or []) if t["id"] != entry["id"] and not open_to_suggestion(t)]))
+    return act, conf, reason
+
+
+def apply(store, proj, now=None, learned=None):
+    """Suggest (or refresh) the activity of recent entries that are open to it. Returns how many changed."""
+    from . import learning
+    now = now or datetime.now()
+    learned = learned if learned is not None else learning.load(store)
+    entries = store.items(proj, "timeline")
+    since = (now - timedelta(days=DAYS)).date().isoformat()
+    events = activity.read_events(proj, (now - timedelta(days=DAYS + 1)).date().isoformat())
+    changed = 0
+    for t in entries:
+        if t["date"] < since or not open_to_suggestion(t):
+            continue
+        win = activity.entry_window(t)
+        if win and win[1] > now - timedelta(minutes=SETTLE_MINUTES):
+            continue  # still going, or just ended
+        act, conf, reason = suggestion_for(store, proj, t, entries, learned, events)
+        why = f"{reason} ({confidence_label(conf)} confidence)"
+        if (t.get("activity"), t.get("activity_by"), t.get("activity_why")) != (act, "auto", why):
+            store.save_item(proj, "timeline", {"activity": act, "activity_by": "auto", "activity_why": why}, existing=t)
+            changed += 1
+    return changed
+
+
+def apply_all(store, now=None):
+    from . import learning
+    learned = learning.load(store)
+    n = 0
+    for proj in store.projects():
+        if proj["writable"]:
+            try:
+                n += apply(store, proj, now, learned)
+            except OSError:
+                continue
+    return n
+
+
+def suggest_for_session(session, events=(), learned=None, proj=None):
+    """(activity, reason) for a work session on its own (entries made by the app from files or file history)."""
+    saves = Counter(e["path"] for e in events if e.get("kind") == "file")
+    files = [{**f, "saves": saves.get(f["path"], 1)} for f in session["files"]]
+    feats, labels = features({}, {"files": files, "commits": session["commits"]}, proj)
+    act, conf, reason = suggest(feats, labels, learned)
+    return act, f"{reason} ({confidence_label(conf)} confidence)"

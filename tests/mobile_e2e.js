@@ -313,16 +313,23 @@ const read = (rel) => fs.readFileSync(disk(rel), "utf8");
   check(!fs.existsSync(disk(timerFile)), "and can be stopped from the phone");
   await page.goto(APP + "#/");
 
-  // Start without choosing: Stop asks for the activity; choose Not SR&ED.
+  // Start, choosing the activity: Not SR&ED.
   await page.click("#track-start");
   await page.locator(".sheet").waitFor();
   await page.fill("#sheet-note", "Department meeting");
-  await page.click("#sheet-later");
-  await page.locator("#timer .badge", { hasText: "Choose activity" }).waitFor();
-  await page.click("#timer-stop");
-  await page.locator(".sheet", { hasText: "Which activity was this?" }).waitFor();
   await page.locator(".activity-grid .chip", { hasText: "Not SR&ED" }).click();
   await page.click("#sheet-ok");
+  await page.locator("#timer .badge", { hasText: "Not SR&ED" }).waitFor();
+  await page.click("#timer-stop");
+  await page.locator("#timer[hidden]").waitFor({ state: "attached" });
+  // Start without choosing ("Decide for me"): Stop just stops; the activity is suggested later.
+  await page.locator("#track-start:not([disabled])").waitFor();  // Start is back straight away
+  await page.click("#track-start");
+  await page.locator(".sheet").waitFor();
+  await page.fill("#sheet-note", "Reading papers");
+  await page.click("#sheet-later");
+  await page.locator("#timer .badge", { hasText: "decided for you" }).waitFor();
+  await page.click("#timer-stop");
   await page.locator("#timer[hidden]").waitFor({ state: "attached" });
   check(await page.evaluate(() => localStorage.getItem("rt.timer")) === null, "stopping the timer logs the time");
   const feed = disk("/Research Projects/_Time tracking.ics");

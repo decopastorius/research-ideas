@@ -151,9 +151,11 @@ def apply(store, proj, now=None):
                 store.save_item(proj, "timeline", values, existing=t)
                 made += 1
             continue
+        from . import classify, learning
+        act, why = classify.suggest_for_session(s, learned=learning.load(store), proj=proj)
         iid = store.log(proj, text, kind="work", auto=False, when=start.date().isoformat(), hours=hours,
                         start=start.strftime("%H:%M"), end=end.strftime("%H:%M"), source=SOURCE,
-                        activity=suggest_activity(s))
+                        activity=act, activity_by="auto", activity_why=why)
         state[s["id"]] = iid
         made += 1
 

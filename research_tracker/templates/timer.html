@@ -3,7 +3,7 @@
 {% block content %}
 <section class="narrow card">
   {% if state %}
-  <h1>{{ 'Which activity was this?' if stopping else 'Running timer' }}</h1>
+  <h1>Running timer</h1>
   <p class="muted">{{ state['title'] }} · {{ timer_elapsed }}. The same timer shows on your phone; you can stop it on either.</p>
   <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -13,7 +13,8 @@
       {% for a in activities %}
       <label class="check-label"><input type="radio" name="activity" value="{{ a }}" {{ 'checked' if a == state['activity'] }}> {{ label(a) }}</label>
       {% endfor %}
-      <label class="check-label later"><input type="radio" name="activity" value="" {{ 'checked' if not state['activity'] }}> Decide later</label>
+      <label class="check-label later"><input type="radio" name="activity" value="" {{ 'checked' if not state['activity'] }}> Decide for me
+        <span class="muted small">(from the work recorded)</span></label>
     </fieldset>
     <div class="actions-row">
       {% if not stopping %}<button class="btn" name="action" value="save">Save</button>{% endif %}
@@ -32,7 +33,8 @@
     <fieldset class="activities">
       <legend>SR&amp;ED activity</legend>
       {% for a in activities %}<label class="check-label"><input type="radio" name="activity" value="{{ a }}"> {{ label(a) }}</label>{% endfor %}
-      <label class="check-label later"><input type="radio" name="activity" value="" checked> Decide later</label>
+      <label class="check-label later"><input type="radio" name="activity" value="" checked> Decide for me
+        <span class="muted small">(from the work recorded)</span></label>
     </fieldset>
     <button class="btn primary">▶ Start</button>
   </form>

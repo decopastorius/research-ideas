@@ -12,6 +12,9 @@
     <label>SR&amp;ED activity
       <select name="activity"><option value="">(not classified)</option>
         {% for a in activities %}<option {{ 'selected' if a == entry['activity'] }}>{{ a }}</option>{% endfor %}</select></label>
+    {% if entry.get('activity_by') == 'auto' and entry.get('activity_why') %}
+    <p class="muted small">Suggested by Research Tracker: {{ entry['activity_why'] }}. Saving keeps it as your choice; pick
+      another activity if it's wrong (Research Tracker learns from that).</p>{% endif %}
     <label>Date <input type="date" name="date" value="{{ entry['date'] }}" required></label>
     <div class="actions-row">
       <label>Start <input type="time" name="start" value="{{ entry['start'] }}"></label>

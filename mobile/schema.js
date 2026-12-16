@@ -766,6 +766,27 @@ export const SCHEMA = {
     "help": ""
    },
    {
+    "name": "activity_by",
+    "label": "Activity chosen by",
+    "type": "select",
+    "choices": [
+     "",
+     "auto"
+    ],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
+    "name": "activity_why",
+    "label": "Why this activity",
+    "type": "text",
+    "choices": [],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
     "name": "start",
     "label": "Start time",
     "type": "text",
