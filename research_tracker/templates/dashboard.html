@@ -108,12 +108,13 @@
   <p class="muted small">These folders under <em>1 Projects</em> in Outlook don't match a project yet. Link each to its
     project (once): its emails then become time entries, including the ones already waiting.
     <a href="{{ url_for('views.outlook_folders_page') }}">See all Outlook folders and their projects</a></p>
-  {% for name, waiting in unlinked_folders %}
+  {% for name, waiting, guess in unlinked_folders %}
   <form method="post" action="{{ url_for('views.link_outlook_folder') }}" class="row">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="folder" value="{{ name }}">
     <span><strong>{{ name }}</strong> <span class="muted small">{{ waiting }} email{{ 's' if waiting != 1 }} waiting</span></span>
-    <select name="project">{% for p in link_projects %}<option value="{{ p['key'] }}">{{ p['title'] }}</option>{% endfor %}
+    <select name="project" aria-label="Project for {{ name }}"><option value="">Choose a project…</option>
+      {% for p in link_projects %}<option value="{{ p['key'] }}" {{ 'selected' if guess and guess['key'] == p['key'] }}>{{ p['title'] }}</option>{% endfor %}
       <option value="_ignore">(not a project)</option></select>
     <button class="btn small primary">Link</button>
   </form>

@@ -36,6 +36,7 @@ def load_state(path=None):
         data = {}
     data.setdefault("unlinked", {})  # folder name -> {"seen": iso, "pending": [messages]}
     data.setdefault("ignored", [])
+    data.setdefault("retry", {})  # folder name -> messages that couldn't be logged last time
     data.setdefault("folders", {})  # every folder seen: name -> {"seen": iso, "project": key or "", "emails": n}
     return data
 
@@ -116,13 +117,21 @@ def scan(store, state_path=None, now=None):
         name = (data.get("folder") or "").strip()
         if name:
             by_folder.setdefault(name, []).extend(message(m) for m in data.get("value") or [] if isinstance(m, dict))
+    # Emails that couldn't be logged last time
+    for name, pending in state.pop("retry", {}).items():
+        for m in pending:
+            m["when"] = _when(m["when"]) if isinstance(m.get("when"), str) and "T" in m["when"] and m["when"].endswith("Z") \
+                else (datetime.fromisoformat(m["when"]) if isinstance(m.get("when"), str) and m["when"] else None)
+        by_folder.setdefault(name, []).extend(pending)
+    state["retry"] = {}
     # Emails of folders linked since they arrived
     for name in list(state["unlinked"]):
         if project_for(name, projects) or name in state["ignored"]:
             pending = state["unlinked"].pop(name).get("pending", [])
             if name not in state["ignored"]:
                 for m in pending:
-                    m["when"] = _when(m["when"]) if isinstance(m.get("when"), str) else m.get("when")
+                    w = m.get("when")
+                    m["when"] = datetime.fromisoformat(w) if isinstance(w, str) and w else (w or None)
                 by_folder.setdefault(name, []).extend(pending)
     when = now or datetime.now()
     for name, msgs in by_folder.items():
@@ -140,9 +149,16 @@ def scan(store, state_path=None, now=None):
                                  for m in msgs if m["id"] not in known]
             entry["pending"] = entry["pending"][-PENDING_MAX:]
             continue
-        new = mailimport.record_messages(store, proj, msgs)
-        result["emails"] += sum(len(v) for v in new.values())
-        result["entries"] += maildrop.log_untimed(store, proj, msgs, when)
+        try:
+            new = mailimport.record_messages(store, proj, msgs)
+            result["emails"] += sum(len(v) for v in new.values())
+            result["entries"] += maildrop.log_untimed(store, proj, msgs, when)
+        except Exception:  # one folder's problem mustn't hold up the others: logged, and retried next time
+            import traceback
+            print(f"Outlook folder {name!r} ({proj['title']}): couldn't log its emails:", flush=True)
+            traceback.print_exc()
+            result.setdefault("errors", []).append(name)
+            state["retry"][name] = [{**m, "when": m["when"].isoformat() if m["when"] else "", "preview": ""} for m in msgs]
     save_state(state, state_path)
     for path in done:
         try:
@@ -153,10 +169,10 @@ def scan(store, state_path=None, now=None):
     return result
 
 
-def unlinked(state_path=None):
-    """[(folder name, emails waiting)] for Outlook folders not linked to a project."""
+def unlinked(state_path=None, projects=None):
+    """[(folder name, emails waiting, best-guess project or None)] for Outlook folders not linked to a project."""
     s = load_state(state_path)
-    return [(n, len(v.get("pending", []))) for n, v in sorted(s["unlinked"].items())]
+    return [(n, len(v.get("pending", [])), best_guess(n, projects or [])) for n, v in sorted(s["unlinked"].items())]
 
 
 def ignore(name, state_path=None):
@@ -167,18 +183,49 @@ def ignore(name, state_path=None):
     save_state(s, state_path)
 
 
+STOP = {"and", "the", "of", "for", "in", "on", "a", "an", "to", "with", "de", "da", "do", "e", "study", "project"}
+
+
+def _words(text):
+    return {w for w in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(w) > 1 and w not in STOP}
+
+
+def best_guess(folder, projects):
+    """The project whose name shares the most words with the folder's (at least one), or None."""
+    fw = _words(folder)
+    scored = []
+    for p in projects:
+        overlap = len(fw & (_words(p["title"]) | _words(os.path.basename(p["path"])) | _words(p["key"])))
+        if overlap:
+            scored.append((overlap, p["title"].lower(), p))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    if not scored or (len(scored) > 1 and scored[0][0] == scored[1][0]):
+        return None  # nothing in common, or a tie: let you choose
+    return scored[0][2]
+
+
 def overview(store, state_path=None):
-    """[{name, project (dict or None), how ("name", "chosen", "not a project", ""), seen}] for every folder seen."""
+    """[{name, project, how, seen, waiting, guess}] for every folder known: seen by the flow, waiting to be
+    linked, marked as not a project, or named in a project's Outlook folder."""
     s = load_state(state_path)
     projects = [p for p in store.projects() if p["writable"]]
+    names = set(s["folders"]) | set(s["unlinked"]) | set(s["ignored"])
+    names |= {p["meta"].get("outlook_folder") for p in projects if p["meta"].get("outlook_folder")}
     out = []
-    for name, info in sorted(s["folders"].items(), key=lambda x: x[0].lower()):
+    for name in sorted(names, key=str.lower):
+        info = s["folders"].get(name) or s["unlinked"].get(name) or {}
+        waiting = len(s["unlinked"].get(name, {}).get("pending", []))
+        row = {"name": name, "project": None, "how": "", "seen": info.get("seen", ""), "waiting": waiting, "guess": None}
         if name in s["ignored"]:
-            out.append({"name": name, "project": None, "how": "not a project", "seen": info.get("seen", "")})
-            continue
-        proj = project_for(name, projects)
-        how = ("chosen" if proj and _norm(proj["meta"].get("outlook_folder", "")) == _norm(name) else "name") if proj else ""
-        out.append({"name": name, "project": proj, "how": how, "seen": info.get("seen", "")})
+            row["how"] = "not a project"
+        else:
+            proj = project_for(name, projects)
+            if proj:
+                row["project"] = proj
+                row["how"] = "chosen" if _norm(proj["meta"].get("outlook_folder", "")) == _norm(name) else "name"
+            else:
+                row["guess"] = best_guess(name, projects)
+        out.append(row)
     return out
 
 

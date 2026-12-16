@@ -45,7 +45,9 @@ def test_folders_by_name_and_linked_later(tmp_path, toronto):
     assert (e["date"], e["start"]) == ("2026-12-16", "09:05")  # received 14:05 UTC
     assert "inclusion" not in json.dumps(store.items(ket, "timeline"))  # the first lines are never kept
     assert os.listdir(root / outlookfolders.FOLDER) == []
-    assert outlookfolders.unlinked(state) == [("Maureen - Platelet threshold TTE", 1)]
+    assert outlookfolders.unlinked(state) == [("Maureen - Platelet threshold TTE", 1, None)]
+    guess = outlookfolders.unlinked(state, store.projects())[0][2]
+    assert guess["key"] == mau["key"]  # "platelet", "threshold", "tte" in common: suggested
     # Linking it (Edit › Outlook folder, or the dashboard): the waiting email is logged; more come in.
     store.update_project(mau, outlook_folder="Maureen - Platelet threshold TTE")
     drop(root, "Maureen - Platelet threshold TTE", [msg("RE: Echo data", "2026-12-16T16:00:00Z", "<c@x>")])
@@ -121,7 +123,7 @@ def test_overview_page_and_relinking(tmp_path, monkeypatch):
     drop(root, "Holding notes", [msg("C", "2026-12-15T15:00:00Z", "<c@x>")])
     outlookfolders.scan(s)
     page = c.text("/outlook-folders")
-    assert "same name" in page and "not linked: emails wait" in page
+    assert "same name" in page and "not linked:" in page
     c.post("/outlook-folders/link", {"folder": "Maureen - Platelet threshold TTE", "project": mau, "back": "/outlook-folders"})
     c.post("/outlook-folders/link", {"folder": "Holding notes", "project": "_ignore"})
     rows = {f["name"]: f for f in outlookfolders.overview(s)}
@@ -130,3 +132,44 @@ def test_overview_page_and_relinking(tmp_path, monkeypatch):
     # Moving a folder to another project: it leaves the first one.
     c.post("/outlook-folders/link", {"folder": "Maureen - Platelet threshold TTE", "project": ket})
     assert s.project(mau)["meta"].get("outlook_folder", "") == "" and s.project(ket)["meta"]["outlook_folder"]
+
+
+def test_a_failing_folder_is_retried_not_lost(tmp_path, monkeypatch, toronto):
+    store, root, ket, mau = setup(tmp_path)
+    state = str(tmp_path / "state.json")
+    from research_tracker import maildrop
+    real = maildrop.log_untimed
+    monkeypatch.setattr(maildrop, "log_untimed", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+    drop(root, "Ketamine safety and effectiveness", [msg("Liver labs", "2026-12-16T14:05:00Z", "<a@x>")])
+    r = outlookfolders.scan(store, state)
+    assert r["errors"] == ["Ketamine safety and effectiveness"] and os.listdir(root / outlookfolders.FOLDER) == []
+    monkeypatch.setattr(maildrop, "log_untimed", real)
+    r = outlookfolders.scan(store, state)
+    e = [t for t in store.items(ket, "timeline") if t.get("source") == "email"]
+    assert r["entries"] == 1 and (e[0]["date"], e[0]["start"]) == ("2026-12-16", "09:05")
+
+
+def test_waiting_folders_listed_and_no_wrong_default(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_app import Client, make_app
+    monkeypatch.setattr(outlookfolders, "STATE", str(tmp_path / "state.json"))
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    c.new_project("Amaral - 41018110 TBI prognostication and ML")
+    alter = c.new_project("ALTER trial secondary analysis")
+    s = Store([str(root)], "Alice")
+    # Seen by an earlier version: waiting, but not in the 'folders' record.
+    st = outlookfolders.load_state()
+    st["unlinked"]["Adhikari - ALTER"] = {"seen": "2026-12-16T16:00:00", "pending": [{"id": "<a@x>", "when": "", "subject": "x",
+                                                                                     "from": [], "to": [], "cc": []}]}
+    st["unlinked"]["CLIF"] = {"seen": "2026-12-16T16:00:00", "pending": []}
+    outlookfolders.save_state(st)
+    page = c.text("/outlook-folders")
+    assert "Adhikari - ALTER" in page and "CLIF" in page and "1 email waiting" in page
+    rows = {f["name"]: f for f in outlookfolders.overview(s)}
+    assert rows["Adhikari - ALTER"]["guess"]["key"] == alter  # shares "alter"
+    assert rows["CLIF"]["guess"] is None  # nothing in common: you choose
+    dash = c.text("/")
+    assert '<option value="">Choose a project…</option>' in dash
+    r = c.post("/outlook-folders/link", {"folder": "CLIF", "project": ""})  # nothing chosen: nothing linked
+    assert "Outlook folders to link" in c.text("/") and "CLIF" in [n for n, _, _ in outlookfolders.unlinked()]

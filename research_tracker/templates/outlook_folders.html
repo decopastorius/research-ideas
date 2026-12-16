@@ -13,15 +13,16 @@
     <tr>
       <td><strong>{{ f.name }}</strong></td>
       <td>{% if f.project %}<a href="{{ url_for('views.project', key=f.project['key']) }}">{{ f.project['title'] }}</a>
-        {% elif f.how == 'not a project' %}<span class="muted">not a project</span>{% else %}<span class="overdue">not linked: emails wait</span>{% endif %}</td>
+        {% elif f.how == 'not a project' %}<span class="muted">not a project</span>{% else %}<span class="overdue">not linked:
+        {{ f.waiting }} email{{ 's' if f.waiting != 1 }} waiting</span>{% endif %}</td>
       <td class="muted">{{ {'name': 'same name', 'chosen': 'chosen by you', 'not a project': 'chosen by you'}.get(f.how, '') }}</td>
       <td class="muted">{{ f.seen.replace('T', ' ')[:16] }}</td>
       <td><form method="post" action="{{ url_for('views.link_outlook_folder') }}" class="inline">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="folder" value="{{ f.name }}">
         <input type="hidden" name="back" value="{{ url_for('views.outlook_folders_page') }}">
-        <select name="project" aria-label="Project for {{ f.name }}">
-          {% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if f.project and f.project['key'] == p['key'] }}>{{ p['title'] }}</option>{% endfor %}
+        <select name="project" aria-label="Project for {{ f.name }}"><option value="">Choose a project…</option>
+          {% for p in projects %}{% set chosen = (f.project or f.guess) %}<option value="{{ p['key'] }}" {{ 'selected' if chosen and chosen['key'] == p['key'] }}>{{ p['title'] }}</option>{% endfor %}
           <option value="_ignore" {{ 'selected' if f.how == 'not a project' }}>(not a project)</option></select>
         <button class="btn small">Save</button></form></td>
     </tr>

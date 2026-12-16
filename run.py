@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import webbrowser
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.join(os.path.expanduser("~"), ".research-tracker")
@@ -85,24 +86,33 @@ def serve(background=False):
         Mac bring the chosen Outlook calendar up to date (also catches entries made on the phone)."""
         from research_tracker import (classify, google, maildrop, outlook, outlookflow, outlookfolders, outlookmail,
                                       overlap, timecal)
+        import traceback
+
+        def step(name, fn, *args):
+            try:
+                fn(*args)
+            except Exception:  # one step failing must not stop the others: note it in the log
+                print(f"[{datetime.now():%Y-%m-%d %H:%M}] {name} failed:", flush=True)
+                traceback.print_exc()
+
         while True:
             try:
                 store = main_store()  # a second computer leaves this to the main one
-                if store:
-                    prefs = settings_mod.load(app.config["SETTINGS_PATH"])
-                    maildrop.scan(store, prefs.get("maildrop_folder"))  # emails logged by a Power Automate flow
-                    outlookfolders.scan(store)  # ...and by the one flow that reads every project folder
-                    google.sync(store, prefs.get("google_url"), prefs.get("google_key"))  # Gmail + Google Calendar
-                    outlookmail.scan_if_ready(store, prefs.get("outlook_mail_folder"))  # emails filed to log
-                    overlap.reconcile_all(store)  # email entries never double-count time you recorded
-                    classify.apply_all(store)  # suggest activities (also for entries made on the phone)
-                    if prefs.get("auto_confirm"):
-                        classify.auto_confirm_all(store)  # confident suggestions, after a day
-                    outlook.sync_if_ready(store, prefs.get("outlook_calendar"))  # ...and their entries into the calendar
-                    timecal.write_feed(store)
-                    outlookflow.sync(store)  # changes for the Power Automate calendar flow (New Outlook)
             except Exception:
-                pass
+                store = None
+            if store:
+                prefs = settings_mod.load(app.config["SETTINGS_PATH"])
+                step("Power Automate email files", maildrop.scan, store, prefs.get("maildrop_folder"))
+                step("Outlook project folders", outlookfolders.scan, store)  # the one flow for every project folder
+                step("Gmail", google.sync, store, prefs.get("google_url"), prefs.get("google_key"))
+                step("Outlook mail (legacy)", outlookmail.scan_if_ready, store, prefs.get("outlook_mail_folder"))
+                step("Overlaps", overlap.reconcile_all, store)  # email entries never double-count time you recorded
+                step("Activity suggestions", classify.apply_all, store)
+                if prefs.get("auto_confirm"):
+                    step("Auto-confirm", classify.auto_confirm_all, store)
+                step("Outlook calendar (legacy)", outlook.sync_if_ready, store, prefs.get("outlook_calendar"))
+                step("Time calendar file", timecal.write_feed, store)
+                step("Calendar flow changes", outlookflow.sync, store)
             time.sleep(120)
 
     threading.Thread(target=keep_feed_current, name="time-calendar", daemon=True).start()

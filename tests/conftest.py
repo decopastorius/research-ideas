@@ -16,3 +16,13 @@ def toronto():
     else:
         os.environ["TZ"] = old
     time.tzset()
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Tests never reach real servers (Dropbox, Google, GitHub): any attempt fails loudly."""
+    import urllib.request
+
+    def blocked(*a, **k):
+        raise AssertionError(f"a test tried to reach the network: {a[0] if a else k}")
+    monkeypatch.setattr(urllib.request, "urlopen", blocked)

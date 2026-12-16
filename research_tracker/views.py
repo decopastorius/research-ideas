@@ -406,6 +406,10 @@ def link_outlook_folder():
     key = request.form.get("project", "")
     if not name:
         abort(400)
+    back = request.form.get("back", "")
+    if not key:
+        flash(f"Choose the project for \u201c{name}\u201d first.")
+        return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("views.dashboard") + "#outlook-folders")
     if key == "_ignore":
         outlookfolders.ignore(name)
         flash(f"\u201c{name}\u201d won't be treated as a project folder.")
@@ -653,7 +657,7 @@ def dashboard():
         outlook_mac=outlook.available(), outlook_calendar=g.settings.get("outlook_calendar", ""),
         outlook_last=outlook.last_result() if outlook.available() else None,
         outlook_mail=g.settings.get("outlook_mail_folder", ""),
-        unlinked_folders=outlookfolders.unlinked(), link_projects=sorted(
+        unlinked_folders=outlookfolders.unlinked(projects=[p for p in projects if p["writable"]]), link_projects=sorted(
             (p for p in projects if p["writable"]), key=lambda p: p["title"].lower()),
         google_on=bool(g.settings.get("google_url")), google_last=google.last_result(),
         google_example=google.address_for(google.load_state(), projects[0]) if projects else "",
