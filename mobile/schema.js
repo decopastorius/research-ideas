@@ -787,6 +787,15 @@ export const SCHEMA = {
     "help": ""
    },
    {
+    "name": "split_offer",
+    "label": "Suggested split",
+    "type": "text",
+    "choices": [],
+    "required": false,
+    "ref": "",
+    "help": ""
+   },
+   {
     "name": "start",
     "label": "Start time",
     "type": "text",

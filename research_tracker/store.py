@@ -346,5 +346,5 @@ class Store:
         values = {"date": when or datetime.now().date().isoformat(), "kind": kind, "by": self.user,
                   "hours": hours, "auto": auto, "text": text}
         values.update({k: v for k, v in time.items()
-                       if k in ("activity", "start", "end", "source", "activity_by", "activity_why") and v})
+                       if k in ("activity", "start", "end", "source", "activity_by", "activity_why", "split_offer") and v})
         return self.save_item(proj, "timeline", values)

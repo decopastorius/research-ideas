@@ -237,6 +237,8 @@ TIMELINE = Entity(
         # activity_why; empty: chosen by you. Confirming or editing an entry makes the activity yours.
         Field("activity_by", "Activity chosen by", "select", ["", "auto"]),
         Field("activity_why", "Why this activity"),
+        # A suggested split of a mixed entry into activities (JSON list of [start, end, activity, reason]).
+        Field("split_offer", "Suggested split"),
         Field("start", "Start time"),
         Field("end", "End time"),
         Field("source", "Source", "select", ["manual", "timer", "calendar", "activity", "email", "files", "reconstructed"]),

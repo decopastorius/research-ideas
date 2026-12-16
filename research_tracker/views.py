@@ -932,6 +932,21 @@ def dismiss_session(key, sid):
     return redirect(url_for("views.dashboard"))
 
 
+@bp.route("/p/<key>/timeline/<iid>/split", methods=("POST",))
+def split_entry(key, iid):
+    """Accept a suggested split of a mixed entry into one entry per activity."""
+    import json
+    from . import classify
+    proj = get_project(key, write=True)
+    entry = g.store.item(proj, "timeline", iid)
+    if entry is None or entry["auto"] or not entry.get("split_offer"):
+        abort(404)
+    plan = [tuple(p) for p in json.loads(entry["split_offer"])]
+    classify.split_entry(g.store, proj, entry, plan, by_you=True)
+    flash(f"Split into {len(plan)} entries, one per activity; each notes the split in its history.")
+    return redirect(url_for("views.timeline", key=key))
+
+
 @bp.route("/p/<key>/timeline/confirm", methods=("POST",))
 def confirm_entries(key):
     """Confirm automatic entries you've checked: noted in their history, after which they're yours."""

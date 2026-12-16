@@ -8,7 +8,12 @@
     <span class="muted small">{% if t['hours'] %}· {{ '%g'|format(t['hours']) }} h {% endif %}{% if t['by'] %}· {{ t['by'] }}{% endif %}</span>{% if unchecked %}
     <span class="badge" title="Made or classified automatically; confirm it once you've checked it">to check</span>{% endif %}
     {% if t.get('activity_by') == 'auto' and t.get('activity_why') and not (t.get('history') or '').strip() %}
-    <br><span class="muted small">Activity suggested: {{ t['activity_why'] }}</span>{% endif %}</span>
+    <br><span class="muted small">Activity suggested: {{ t['activity_why'] }}</span>{% endif %}
+    {% if delete_ok and t.get('split_offer') %}{% set plan = t['split_offer']|fromjson %}
+    <br><span class="small">Mixed work: {% for a, b, act, why in plan %}<span title="{{ why }}">{{ a }}–{{ b }} {{ act }}</span>{{ ', ' if not loop.last }}{% endfor %}
+      <form method="post" action="{{ url_for('views.split_entry', key=project['key'], iid=t['id']) }}" class="inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn small">Split it like this</button></form></span>{% endif %}</span>
   {% if delete_ok and not t['auto'] %}
   <a class="small" href="{{ url_for('views.edit_log', key=project['key'], iid=t['id']) }}">Edit</a>
   <form method="post" action="{{ url_for('views.delete_log', key=project['key'], iid=t['id']) }}" class="inline">

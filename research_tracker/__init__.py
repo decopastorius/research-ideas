@@ -52,6 +52,14 @@ def create_app(test_config=None):
     def loaded_version():
         return {"version": app.config["LOADED_VERSION"]}
 
+    @app.template_filter("fromjson")
+    def fromjson(text):
+        import json
+        try:
+            return json.loads(text or "[]")
+        except ValueError:
+            return []
+
     @app.template_filter("short")
     def short(text, n=90):
         text = (text or "").strip().replace("\n", " ")

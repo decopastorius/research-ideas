@@ -13,6 +13,7 @@ usually are (cohort code -> Data Collection, models -> Statistical/Mathematical 
 papers -> Study Design...), and learning.py adds what your corrections teach. The suggestion comes
 with the strongest reasons and a confidence. Only the activity and the reason are stored.
 """
+import json
 import os
 import re
 import subprocess
@@ -267,10 +268,17 @@ def apply(store, proj, now=None, learned=None):
         win = activity.entry_window(t)
         if win and win[1] > now - timedelta(minutes=SETTLE_MINUTES):
             continue  # still going, or just ended
+        plan = split_plan(proj, t, events, learned)
+        if plan and t.get("source") in AUTO_SOURCES and not (t.get("history") or "").strip():
+            split_entry(store, proj, t, plan, now=now)  # the app's own entry: split it
+            changed += 1
+            continue
         act, conf, reason = suggestion_for(store, proj, t, entries, learned, events)
         why = f"{reason} ({confidence_label(conf)} confidence)"
-        if (t.get("activity"), t.get("activity_by"), t.get("activity_why")) != (act, "auto", why):
-            store.save_item(proj, "timeline", {"activity": act, "activity_by": "auto", "activity_why": why}, existing=t)
+        offer = json.dumps(plan) if plan else ""
+        if (t.get("activity"), t.get("activity_by"), t.get("activity_why"), t.get("split_offer") or "") != (act, "auto", why, offer):
+            store.save_item(proj, "timeline", {"activity": act, "activity_by": "auto", "activity_why": why,
+                                               "split_offer": offer}, existing=t)
             changed += 1
     return changed
 
@@ -295,3 +303,105 @@ def suggest_for_session(session, events=(), learned=None, proj=None):
     feats, labels = features({}, {"files": files, "commits": session["commits"]}, proj)
     act, conf, reason = suggest(feats, labels, learned)
     return act, f"{reason} ({confidence_label(conf)} confidence)"
+
+
+# --------------------------------------------------------------------------- mixed entries
+
+SPLIT_DOMINANT = 0.7   # one activity this share of the work: no split
+SPLIT_MIN_MINUTES = 20
+SPLIT_MIN_SHARE = 0.15
+SPLIT_MIN_ENTRY = 60
+
+
+def _event_activity(proj, e, learned):
+    if e["kind"] == "commit":
+        ev = {"files": [], "commits": [e]}
+    else:
+        ev = {"files": [{"path": e["path"], "saves": 1}], "commits": []}
+    feats, labels = features({}, ev, proj)
+    act, _, reason = suggest(feats, labels, learned) if feats else (None, 0, "")
+    return act, reason
+
+
+def split_plan(proj, entry, events, learned=None):
+    """[(start, end, activity, reason)] for a mixed entry, or [] when one activity dominates."""
+    win = activity.entry_window(entry)
+    if not win or (win[1] - win[0]) < timedelta(minutes=SPLIT_MIN_ENTRY):
+        return []
+    lo, hi = win[0].isoformat(), win[1].isoformat()
+    marks = []
+    for e in sorted(events, key=lambda e: e["t"]):
+        if lo <= e["t"] <= hi and e["kind"] in ("file", "commit"):
+            act, reason = _event_activity(proj, e, learned)
+            if act:
+                marks.append((datetime.fromisoformat(e["t"]), act, reason))
+    if len({a for _, a, _ in marks}) < 2:
+        return []
+    blocks = []  # [start, end, activity, reasons]
+    for i, (t, act, reason) in enumerate(marks):
+        if blocks and blocks[-1][2] == act:
+            blocks[-1][3].append(reason)
+            continue
+        boundary = win[0] if not blocks else marks[i - 1][0] + (t - marks[i - 1][0]) / 2
+        if blocks:
+            blocks[-1][1] = boundary
+        blocks.append([boundary, None, act, [reason]])
+    blocks[-1][1] = win[1]
+    total = (win[1] - win[0]).total_seconds()
+    changed = True
+    while changed and len(blocks) > 1:  # fold blocks too short to stand alone into a neighbour
+        changed = False
+        for i, b in enumerate(blocks):
+            length = (b[1] - b[0]).total_seconds()
+            if length < SPLIT_MIN_MINUTES * 60 or length < SPLIT_MIN_SHARE * total:
+                j = i - 1 if i > 0 and (i == len(blocks) - 1 or (blocks[i - 1][1] - blocks[i - 1][0]) >= (blocks[i + 1][1] - blocks[i + 1][0])) else i + 1
+                lo_i, hi_i = sorted((i, j))
+                keep = blocks[j]
+                blocks[lo_i:hi_i + 1] = [[blocks[lo_i][0], blocks[hi_i][1], keep[2], keep[3] + b[3]]]
+                changed = True
+                break
+        merged = []
+        for b in blocks:  # neighbours that ended up with the same activity
+            if merged and merged[-1][2] == b[2]:
+                merged[-1][1], merged[-1][3] = b[1], merged[-1][3] + b[3]
+            else:
+                merged.append(b)
+        blocks = merged
+    if len(blocks) < 2:
+        return []
+    shares = Counter()
+    for b in blocks:
+        shares[b[2]] += (b[1] - b[0]).total_seconds() / total
+    if shares.most_common(1)[0][1] >= SPLIT_DOMINANT:
+        return []
+    return [(b[0].strftime("%H:%M"), b[1].strftime("%H:%M"), b[2], "; ".join(dict.fromkeys(b[3]))[:200]) for b in blocks]
+
+
+def split_entry(store, proj, entry, plan, by_you=False, now=None):
+    """Turn one entry into one per block of `plan`; the first keeps the entry (and its history)."""
+    now = now or datetime.now()
+    span = f"{entry['start']}–{entry['end']}"
+    note = f"(part of {span}, split by activity" + (" at your request)" if by_you else ")")
+    def hours(a, b):
+        return round((datetime.strptime(b, "%H:%M") - datetime.strptime(a, "%H:%M")).total_seconds() / 3600, 2)
+    first = plan[0]
+    text = (entry.get("text") or "").rstrip()
+    changes = {"start": first[0], "end": first[1], "hours": hours(first[0], first[1]), "activity": first[2],
+               "text": text + "\n" + note, "split_offer": ""}
+    if by_you:
+        store.amend_time_entry(proj, entry, changes, when=now)
+        fresh = store.item(proj, "timeline", entry["id"])
+        store.save_item(proj, "timeline", {"activity_by": "", "split_offer": ""}, existing=fresh)
+    else:
+        store.save_item(proj, "timeline", {**changes, "activity_by": "auto", "activity_why": first[3]}, existing=entry)
+    made = [entry["id"]]
+    for a, b, act, why in plan[1:]:
+        extra = {"activity_by": "", "activity_why": ""} if by_you else {"activity_by": "auto", "activity_why": why}
+        iid = store.log(proj, text + "\n" + note, kind="work", auto=False, when=entry["date"], hours=hours(a, b),
+                        start=a, end=b, source=entry.get("source") or "manual", activity=act, **extra)
+        if by_you:
+            t = store.item(proj, "timeline", iid)
+            store.save_item(proj, "timeline", {"history": f"{now:%Y-%m-%d %H:%M} by {store.user or 'unknown'}: "
+                                                          f"split from the entry {span} (accepted suggestion)"}, existing=t)
+        made.append(iid)
+    return made
