@@ -102,6 +102,24 @@
 </section>
 {% endif %}
 
+{% if unlinked_folders %}
+<section class="card" id="outlook-folders">
+  <h2>Outlook folders to link</h2>
+  <p class="muted small">These folders under <em>1 Projects</em> in Outlook don't match a project yet. Link each to its
+    project (once): its emails then become time entries, including the ones already waiting.</p>
+  {% for name, waiting in unlinked_folders %}
+  <form method="post" action="{{ url_for('views.link_outlook_folder') }}" class="row">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="folder" value="{{ name }}">
+    <span><strong>{{ name }}</strong> <span class="muted small">{{ waiting }} email{{ 's' if waiting != 1 }} waiting</span></span>
+    <select name="project">{% for p in link_projects %}<option value="{{ p['key'] }}">{{ p['title'] }}</option>{% endfor %}
+      <option value="_ignore">(not a project)</option></select>
+    <button class="btn small primary">Link</button>
+  </form>
+  {% endfor %}
+</section>
+{% endif %}
+
 <section class="card outlook" id="outlook">
   <h2>Your time in Outlook</h2>
   {% if google_on %}

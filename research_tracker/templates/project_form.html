@@ -14,6 +14,11 @@
       </select></label>
     <label>Tags <span class="muted small">comma separated</span>
       <input name="tags" value="{{ project['tags'] if project else request.form.get('tags', '') }}"></label>
+    {% if project %}
+    <label>Outlook folder <span class="muted small">(its name under Inbox › 1 Projects; empty: matched by the project's
+      name)</span>
+      <input name="outlook_folder" value="{{ project['meta'].get('outlook_folder', '') }}" placeholder="e.g. Maureen - Platelet threshold TTE"></label>
+    {% endif %}
     <label>Started <span class="muted small">when the project began; set it earlier for projects started before
       Research Tracker{% if project and project['created'] %} (added {{ project['created'][:10] }}){% endif %}</span>
       <input type="date" name="started" value="{{ project['started'] if project else request.form.get('started', today) }}"></label>

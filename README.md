@@ -326,7 +326,17 @@ organised by line.
 Re-exporting the same folder later is fine: emails already recorded are recognised and skipped.
 Exports that changed in the last two minutes are left until Outlook has finished writing them.
 
-### Log emails with Power Automate (works with New Outlook)
+### One flow for all project folders (recommended)
+One Power Automate flow reads every folder under *Inbox › 1 Projects* in Outlook (through its "Send
+an HTTP request" action) and saves what it finds (date, subject, people, first lines) in
+`_Outlook emails/` in your first project folder; a nightly copy picks up older emails of a folder
+you've just added. Research Tracker links each Outlook folder to its project by name, or by the
+project's **Outlook folder** (on its Edit page); folders it can't match are listed on the dashboard
+to **Link** (their emails wait until then) or mark as not a project. A new project then only needs
+its folder in Outlook. Steps: Settings › *How to set up a flow*. Adding an existing folder as a
+project also reconstructs its earlier work in the background.
+
+### Log emails with Power Automate, one flow per project (works with New Outlook)
 Keep moving emails into a project's folder in Outlook. A Power Automate flow (one per project folder)
 writes the email's date, subject and people, never the message, as a small text file into the
 project's `Log email` folder in Dropbox. Within a few minutes the desktop app turns it into a 15-minute

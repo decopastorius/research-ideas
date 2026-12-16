@@ -83,13 +83,15 @@ def serve(background=False):
     def keep_feed_current():
         """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a
         Mac bring the chosen Outlook calendar up to date (also catches entries made on the phone)."""
-        from research_tracker import classify, google, maildrop, outlook, outlookflow, outlookmail, overlap, timecal
+        from research_tracker import (classify, google, maildrop, outlook, outlookflow, outlookfolders, outlookmail,
+                                      overlap, timecal)
         while True:
             try:
                 store = main_store()  # a second computer leaves this to the main one
                 if store:
                     prefs = settings_mod.load(app.config["SETTINGS_PATH"])
                     maildrop.scan(store, prefs.get("maildrop_folder"))  # emails logged by a Power Automate flow
+                    outlookfolders.scan(store)  # ...and by the one flow that reads every project folder
                     google.sync(store, prefs.get("google_url"), prefs.get("google_key"))  # Gmail + Google Calendar
                     outlookmail.scan_if_ready(store, prefs.get("outlook_mail_folder"))  # emails filed to log
                     overlap.reconcile_all(store)  # email entries never double-count time you recorded

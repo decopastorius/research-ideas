@@ -8,9 +8,32 @@
     of one conversation within 15 minutes of each other share an entry, so moving many at once is fine. A Power Automate flow does the moving
     part: it writes the email's date, subject and people (never the message) into the project's
     <code>Log email</code> folder, and Research Tracker picks it up within a few minutes.</p>
+  <h2>One flow for all project folders (recommended)</h2>
+  <p>One flow reads every folder under <em>Inbox › 1 Projects</em> and saves what it finds (date, subject, people, first
+    lines) in <code>{{ shared_folder }}</code>; Research Tracker links each folder to its project by name (or by the
+    project's <em>Outlook folder</em>, on its Edit page) and lists any it can't match on the dashboard. A new project then
+    needs only its folder in Outlook. Rename each step as shown (click its title), so the expressions find it.</p>
+  <ol>
+    <li><strong>+ Create › Scheduled cloud flow</strong>, every <strong>15 Minute</strong>, name <em>RT emails</em>.</li>
+    <li><strong>Send an HTTP request</strong> (Office 365 Outlook), renamed <strong>Project folders</strong>. Method GET. URI:
+      <code>https://graph.microsoft.com/v1.0/me/mailFolders/inbox/childFolders?$filter=displayName eq '1 Projects'&amp;$expand=childFolders($select=id,displayName;$top=200)&amp;$select=id</code></li>
+    <li><strong>Apply to each</strong>, renamed <strong>Each folder</strong>. Input (fx):
+      <code>first(body('Project_folders')?['value'])?['childFolders']</code>. Settings: concurrency on, 5.</li>
+    <li>Inside it: <strong>Send an HTTP request</strong>, renamed <strong>Folder emails</strong>. Method GET. URI (fx):
+      <code>concat('https://graph.microsoft.com/v1.0/me/mailFolders/', items('Each_folder')?['id'], '/messages?$top=200&amp;$select=subject,from,toRecipients,ccRecipients,receivedDateTime,internetMessageId,bodyPreview&amp;$filter=lastModifiedDateTime ge ', formatDateTime(addHours(utcNow(), -1), 'yyyy-MM-ddTHH:mm:ssZ'))</code></li>
+    <li>Below it, still inside: <strong>Condition</strong>: (fx) <code>length(body('Folder_emails')?['value'])</code>
+      <em>is greater than</em> <code>0</code>. In <strong>True</strong>: <strong>Create file</strong> (Dropbox). Folder Path
+      <code>{{ shared_folder }}</code>; File Name (fx) <code>concat(formatDateTime(utcNow(), 'yyyyMMdd-HHmmss'), '-', guid(), '.json')</code>;
+      File Content (fx) <code>string(setProperty(body('Folder_emails'), 'folder', items('Each_folder')?['displayName']))</code>.</li>
+    <li><strong>Save › Test</strong>. Then <strong>Save As</strong> <em>RT emails nightly</em>: set it to run once a day (e.g. 02:00), and in
+      <em>Folder emails</em> use the same URI without the last part (from <code>&amp;$filter</code> on), with <code>$top=500</code>.
+      That one picks up older emails in a folder you've just added, and any move the 15-minute one missed.</li>
+  </ol>
+  <p class="muted small">Once it works, turn off the per-project flows below: the same email is never logged twice either way.</p>
+
+  <h2>Or: one flow per project (the older way)</h2>
   <p class="muted small">One flow per project folder. Make the first one with the steps below; for later projects,
     copy it (step 6).</p>
-
   <form method="get" class="inline">
     <label>Project <select name="project" onchange="this.form.submit()">
       {% for p in projects %}<option value="{{ p['key'] }}" {{ 'selected' if project and p['key'] == project['key'] }}>{{ p['title'] }}</option>{% endfor %}

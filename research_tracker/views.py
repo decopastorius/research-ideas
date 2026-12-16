@@ -7,7 +7,8 @@ from flask import (
 )
 
 from . import activity as file_activity
-from . import dropboxapi, google, inbox, maildrop, mailimport, outlook, outlookflow, outlookmail, overlap, reconstruct, ris, template, timecal
+from . import (dropboxapi, google, inbox, maildrop, mailimport, outlook, outlookflow, outlookfolders, outlookmail, overlap,
+               reconstruct, ris, template, timecal)
 from . import timer as running
 from . import settings as settings_mod
 from . import sred
@@ -331,6 +332,8 @@ def automate():
     receipts = os.path.join(g.store.roots[0], outlookflow.RECEIPTS)
     return render_template("automate.html", projects=projects, project=proj, folder=folder,
                            flow_file=dropbox_path(flow_file) or flow_file,
+                           shared_folder=dropbox_path(os.path.join(g.store.roots[0], outlookfolders.FOLDER))
+                           or os.path.join(g.store.roots[0], outlookfolders.FOLDER),
                            receipts=dropbox_path(receipts) or receipts,
                            dropbox=dropbox_path(folder) if folder else "", content=FLOW_CONTENT,
                            file_name="@{utcNow('yyyyMMdd-HHmmss-fff')}.txt",
@@ -383,6 +386,36 @@ def session_get(name):
 def session_set(name, value):
     from flask import session
     session[name] = value
+
+
+def start_reconstruct(path):
+    """Reconstruct a newly adopted project's earlier work in the background (default period)."""
+    proj = next((p for p in g.store.projects() if p["path"] == path), None)
+    if not proj or not g.settings.get("main_computer", True):
+        return
+    since, until = reconstruct.default_period(proj)
+    box = dropbox_path(proj["path"])
+    reconstruct.run_in_background(g.store, proj, since, until,
+                                  dropboxapi.Client if (box and dropboxapi.connected()) else None, box)
+
+
+@bp.route("/outlook-folders/link", methods=("POST",))
+def link_outlook_folder():
+    """Link an Outlook folder under 1 Projects to a project (or mark it as not a project)."""
+    name = request.form.get("folder", "").strip()
+    key = request.form.get("project", "")
+    if not name:
+        abort(400)
+    if key == "_ignore":
+        outlookfolders.ignore(name)
+        flash(f"\u201c{name}\u201d won't be treated as a project folder.")
+    else:
+        proj = get_project(key, write=True)
+        g.store.update_project(proj, outlook_folder=name)
+        r = outlookfolders.scan(g.store)
+        flash(f"Linked \u201c{name}\u201d to {proj['title']}: {r['entries']} time entr{'y' if r['entries'] == 1 else 'ies'} from "
+              f"{r['emails']} email{'' if r['emails'] == 1 else 's'} so far.")
+    return redirect(url_for("views.dashboard") + "#outlook-folders")
 
 
 @bp.route("/p/<key>/reconstruct", methods=("GET", "POST"))
@@ -608,6 +641,8 @@ def dashboard():
         outlook_mac=outlook.available(), outlook_calendar=g.settings.get("outlook_calendar", ""),
         outlook_last=outlook.last_result() if outlook.available() else None,
         outlook_mail=g.settings.get("outlook_mail_folder", ""),
+        unlinked_folders=outlookfolders.unlinked(), link_projects=sorted(
+            (p for p in projects if p["writable"]), key=lambda p: p["title"].lower()),
         google_on=bool(g.settings.get("google_url")), google_last=google.last_result(),
         google_example=google.address_for(google.load_state(), projects[0]) if projects else "",
         outlook_mail_last=outlookmail.last_result() if outlook.available() else None,
@@ -739,6 +774,7 @@ def edit_project(key):
             extra = project_extra_values()
             if started and DATE_RE.match(started) and started != proj["started"]:
                 extra["started"] = started
+            extra["outlook_folder"] = request.form.get("outlook_folder", "").strip()
             g.store.update_project(proj, title=title, summary=summary, status=status, tags=tags, **extra)
             if status != proj["status"]:
                 g.store.log(proj, f"Stage changed: {proj['status']} → {status}", "milestone")
@@ -1186,9 +1222,10 @@ def adopt():
                 stage = request.form.get(f"stage-{g.store.roots.index(f['root'])}", default_stage(f["root"]))
                 g.store.adopt_folder(f["path"], stage)
                 added += 1
-        flash(f"Added {added} project{'s' if added != 1 else ''}. To bring in the work done on "
-              f"{'them' if added != 1 else 'it'} before, open the project and choose Reconstruct earlier work."
-              if added else "No folders selected.")
+                start_reconstruct(f["path"])  # bring in the work done before, in the background
+        flash(f"Added {added} project{'s' if added != 1 else ''}. The work done on {'them' if added != 1 else 'it'} "
+              "before is being reconstructed in the background (see each project's Reconstruct earlier work page); "
+              "link each one's Outlook folder on the dashboard if it isn't linked by name." if added else "No folders selected.")
         return redirect(url_for("views.dashboard") if added else url_for("views.adopt"))
     groups = [(i, r, default_stage(r), [(n, f) for n, f in enumerate(folders) if f["root"] == r])
               for i, r in enumerate(g.store.roots)]
