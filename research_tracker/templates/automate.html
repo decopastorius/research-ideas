@@ -15,10 +15,13 @@
     needs only its folder in Outlook. Rename each step as shown (click its title), so the expressions find it.</p>
   <ol>
     <li><strong>+ Create › Scheduled cloud flow</strong>, every <strong>15 Minute</strong>, name <em>RT emails</em>.</li>
+    <li>Find the ID of <em>1 Projects</em> once: a test flow with <strong>Send an HTTP request</strong> (Office 365 Outlook),
+      GET <code>https://graph.microsoft.com/v1.0/me/mailFolders/inbox/childFolders?$select=displayName</code>, run it, and
+      copy the <code>id</code> shown next to <code>"1 Projects"</code> in its outputs.</li>
     <li><strong>Send an HTTP request</strong> (Office 365 Outlook), renamed <strong>Project folders</strong>. Method GET. URI:
-      <code>https://graph.microsoft.com/v1.0/me/mailFolders/inbox/childFolders?$filter=displayName eq '1 Projects'&amp;$expand=childFolders($select=id,displayName;$top=200)&amp;$select=id</code></li>
+      <code>https://graph.microsoft.com/v1.0/me/mailFolders/<em>ID-of-1-Projects</em>/childFolders?$top=200&amp;$select=id,displayName</code></li>
     <li><strong>Apply to each</strong>, renamed <strong>Each folder</strong>. Input (fx):
-      <code>first(body('Project_folders')?['value'])?['childFolders']</code>. Settings: concurrency on, 5.</li>
+      <code>body('Project_folders')?['value']</code>. Settings: concurrency on, 5.</li>
     <li>Inside it: <strong>Send an HTTP request</strong>, renamed <strong>Folder emails</strong>. Method GET. URI (fx):
       <code>concat('https://graph.microsoft.com/v1.0/me/mailFolders/', items('Each_folder')?['id'], '/messages?$top=200&amp;$select=subject,from,toRecipients,ccRecipients,receivedDateTime,internetMessageId,bodyPreview&amp;$filter=lastModifiedDateTime ge ', formatDateTime(addHours(utcNow(), -1), 'yyyy-MM-ddTHH:mm:ssZ'))</code></li>
     <li>Below it, still inside: <strong>Condition</strong>: (fx) <code>length(body('Folder_emails')?['value'])</code>
