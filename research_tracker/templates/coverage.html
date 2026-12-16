@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Coverage check · Research Tracker{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>Coverage check {{ c.year }}</h1>
+  <p class="muted small"><a href="?year={{ c.year - 1 }}">‹ {{ c.year - 1 }}</a> · <a href="?year={{ c.year + 1 }}">{{ c.year + 1 }} ›</a>
+    · Where the year's hours came from, and what may be missing.</p>
+  <h2>What's counted, and what isn't yet</h2>
+  <ul class="small">
+    <li>Timer and time you log: always counted.</li>
+    <li>Emails: counted for projects whose Outlook folder is linked{% if not email_files %} (the email flow hasn't written
+      anything yet){% endif %}.</li>
+    <li>Files: saves are recorded since the Mac app has been running; earlier work only through <em>Reconstruct earlier
+      work</em>{% if not dropbox_on %} <strong>(the Mac app isn't connected to Dropbox, so reconstruction uses code commits
+      only)</strong>{% endif %}. Dropbox keeps version history for 180 days on most plans: older saves can't be recovered.</li>
+    <li><strong>Meetings in your Outlook calendar are not counted.</strong> Only your time entries are sent to the
+      calendar; meetings aren't read from it.</li>
+    <li>Reading or thinking without saving anything leaves no trace: only the timer records it.</li>
+  </ul>
+
+  <h2>All projects, by month</h2>
+  <table class="small">
+    <tr><th>Month</th>{% for s in c.sources if c.total.get(s) %}<th>{{ c.labels[s] }}</th>{% endfor %}<th>Total</th></tr>
+    {% for m in c.months %}{% set row = c.by_month[m] %}
+    <tr><td>{{ c.year }}-{{ m }}</td>{% for s in c.sources if c.total.get(s) %}<td>{{ '%g'|format(row.get(s, 0)|round(2)) }}</td>{% endfor %}
+      <td><strong>{{ '%g'|format(row.values()|sum|round(2)) }}</strong></td></tr>
+    {% endfor %}
+    <tr><td><strong>Year</strong></td>{% for s in c.sources if c.total.get(s) %}<td><strong>{{ '%g'|format(c.total[s]|round(2)) }}</strong></td>{% endfor %}
+      <td><strong>{{ '%g'|format(c.total.values()|sum|round(2)) }}</strong></td></tr>
+  </table>
+
+  <h2>By project</h2>
+  <table class="small">
+    <tr><th>Project</th><th>Hours</th><th>By source</th><th>Emails (recorded / timed)</th><th>Outlook folder</th>
+      <th>Reconstructed</th><th>Saves recorded</th><th>Check</th></tr>
+    {% for r in c.projects %}
+    <tr>
+      <td><a href="{{ url_for('views.timeline', key=r.project['key']) }}">{{ r.project['title'] }}</a></td>
+      <td>{{ '%g'|format(r.hours) }}</td>
+      <td>{% for s, h in r.sources.items() %}{{ c.labels[s] }} {{ '%g'|format(h|round(2)) }}{{ '; ' if not loop.last }}{% endfor %}</td>
+      <td>{{ r.emails }} / {{ r.timed }}</td>
+      <td>{{ r.outlook|join(', ') or '—' }}</td>
+      <td>{% if r.reconstruct %}{{ r.reconstruct.get('since', '') }} to {{ r.reconstruct.get('until', '') }}{% if r.reconstruct.get('saves') is not none %}, {{ r.reconstruct.get('saves') }} versions{% endif %}{% else %}—{% endif %}</td>
+      <td>{{ r.saves }}{% if r.first_save %} <span class="muted">(from {{ r.first_save }})</span>{% endif %}</td>
+      <td>{% for h in r.hints %}<span class="overdue">{{ h }}</span>{{ '; ' if not loop.last }}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+{% endblock %}

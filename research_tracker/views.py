@@ -458,6 +458,18 @@ def projects_check():
                            outlook_names=[f["name"] for f in folders if f["how"] != "not a project"])
 
 
+@bp.route("/coverage")
+def coverage_page():
+    """Where a year's hours came from, and what may be missing."""
+    from . import coverage
+    year = request.args.get("year") or str(date.today().year)
+    if not year.isdigit():
+        abort(404)
+    data = coverage.report(g.store, int(year), outlookfolders.overview(g.store))
+    return render_template("coverage.html", c=data, dropbox_on=dropboxapi.connected(),
+                           email_files=os.path.isdir(os.path.join(g.store.roots[0], outlookfolders.FOLDER)))
+
+
 @bp.route("/sred/summary", methods=("GET", "POST"))
 def sred_summary():
     """A summary of one tax year's SR&ED work across the projects you'll claim (Word and PDF)."""

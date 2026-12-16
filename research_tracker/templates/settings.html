@@ -51,6 +51,8 @@
       {% if dropbox_connected %}connected. <a href="{{ url_for('views.dropbox_connect') }}">Reconnect</a>
       <button class="btn small" formaction="{{ url_for('views.dropbox_disconnect') }}" formnovalidate>Disconnect</button>
       {% else %}<a href="{{ url_for('views.dropbox_connect') }}">Connect</a>{% endif %}</p>
+    <p id="coverage"><strong>Coverage check:</strong> where each year's hours came from (timer, emails, files, file
+      history…) and what may be missing. <a href="{{ url_for('views.coverage_page') }}">Check coverage</a></p>
     <p id="sred-summary"><strong>SR&amp;ED claim summary:</strong> one year's hours across the projects you claim, with
       drafts for the T661 lines. <a href="{{ url_for('views.sred_summary') }}">Make the summary</a></p>
     <p id="check"><strong>Check projects:</strong> each project next to its Dropbox and Outlook folders, likely duplicates
