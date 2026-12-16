@@ -458,6 +458,27 @@ def projects_check():
                            outlook_names=[f["name"] for f in folders if f["how"] != "not a project"])
 
 
+@bp.route("/sred/summary", methods=("GET", "POST"))
+def sred_summary():
+    """A summary of one tax year's SR&ED work across the projects you'll claim (Word and PDF)."""
+    from . import cra_report
+    projects = sorted((p for p in g.store.projects()), key=lambda p: p["title"].lower())
+    years = sorted({t["date"][:4] for p in projects for t in g.store.items(p, "timeline")
+                    if not t["auto"] and t.get("kind") == "work" and t["date"][:4].isdigit()} | {str(date.today().year)},
+                   reverse=True)
+    if request.method == "POST":
+        year = request.form.get("year", "")
+        chosen = [p for p in projects if p["key"] in set(request.form.getlist("projects"))]
+        if not year.isdigit() or not chosen:
+            flash("Choose the year and at least one project.")
+            return redirect(url_for("views.sred_summary"))
+        path = cra_report.write(g.store, chosen, int(year), g.settings.get("name", ""))
+        flash(f"Saved in {os.path.relpath(path, os.path.dirname(g.store.roots[0]))} (Word and PDF).")
+        return send_file(path, as_attachment=True)
+    default_year = years[1] if len(years) > 1 and date.today().month <= 6 else years[0]
+    return render_template("sred_summary.html", projects=projects, years=years, default_year=default_year)
+
+
 @bp.route("/projects/reconstruct-all", methods=("POST",))
 def reconstruct_all():
     """Reconstruct the earlier work of every current project, one after another, in the background."""

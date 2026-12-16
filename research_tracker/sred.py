@@ -82,6 +82,8 @@ class Doc:
 
 
 def heading_lines(doc):
+    if doc.line == "summary":
+        return "Summary for the SR&ED claim (CRA form T661), from Research Tracker's records", f"Projects: {doc.project}"
     line = f"CRA form T661, line {doc.line}: {SRED_LINES[doc.line]}" if doc.line in SRED_LINES else "CRA form T661 evidence"
     return line, f"Project: {doc.project}"
 
@@ -140,7 +142,7 @@ def to_docx(doc, path):
     d.save(path)
 
 
-_PDF_REPLACE = {"\u2020": "+", "→": "->", "←": "<-", "≤": "<=", "≥": ">=", "–": "-", "—": "-",
+_PDF_REPLACE = {"\u2020": "+", "\u2588": "#", "→": "->", "←": "<-", "≤": "<=", "≥": ">=", "–": "-", "—": "-",
                 "‘": "'", "’": "'", "“": '"', "”": '"', "…": "...", "•": "-",
                 "✓": "x", "≈": "~", "≠": "!=", " ": " ", " ": " "}
 

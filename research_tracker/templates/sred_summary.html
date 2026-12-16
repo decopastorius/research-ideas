@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}SR&amp;ED claim summary · Research Tracker{% endblock %}
+{% block content %}
+<section class="narrow card">
+  <h1>SR&amp;ED claim summary</h1>
+  <p>A Word document (and PDF) for filling in CRA form T661: the year's SR&amp;ED hours in total, by project, by activity
+    (overall and per project), by month and by week; for each project the T661 Part 2 entries (title, dates, field of
+    science, drafts of lines 242, 244 and 246 with word counts, and the evidence types on record); and a checklist of
+    what to settle before filing. The supporting evidence stays in each project's folder, for an audit.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Tax year <select name="year">{% for y in years %}<option {{ 'selected' if y == default_year }}>{{ y }}</option>{% endfor %}</select></label>
+    <fieldset><legend>Projects to claim</legend>
+      {% for p in projects %}
+      <label class="check-label"><input type="checkbox" name="projects" value="{{ p['key'] }}" {{ 'checked' if p['sred'] }}>
+        {{ p['title'] }} {% if not p['sred'] %}<span class="muted small">(not marked as SR&amp;ED)</span>{% endif %}</label>
+      {% endfor %}
+    </fieldset>
+    <button class="btn primary">Make the summary</button>
+  </form>
+  <p class="muted small">It's saved in <code>SR&amp;ED summaries</code> in your first project folder and downloaded. The
+    narrative drafts use each project's SR&amp;ED fields where you've filled them in (project › Edit), and otherwise are
+    drafted from its records and marked to edit.</p>
+</section>
+{% endblock %}
