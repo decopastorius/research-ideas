@@ -18,12 +18,24 @@
   {% endfor %}
   {% endif %}
 
+  <h2>Reconstruct earlier work</h2>
+  {% if queue.running %}<p><strong>Running:</strong> {{ queue.done }} of {{ queue.total }} projects done. Reload to follow.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('views.reconstruct_all') }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn">Reconstruct all current projects</button>
+    <label class="check-label small"><input type="checkbox" name="rebuild" value="1"> Rebuild those done before</label>
+  </form>
+  <p class="muted small">Each with its default period (1 January, or the project's start, until Research Tracker began
+    watching it), from Dropbox's version history and code commits. Without Rebuild, projects already reconstructed are
+    skipped.</p>{% endif %}
+
   <h2>Projects</h2>
   <datalist id="outlook-names">{% for n in outlook_names %}<option value="{{ n }}">{% endfor %}</datalist>
   <p class="muted small">To link an Outlook folder, type its name exactly as in Outlook (under Inbox › 1 Projects › Active);
     folders the email flow has already sent are suggested as you type.</p>
   <table class="small">
-    <tr><th>Project</th><th>Stage</th><th>Dropbox folder</th><th>Outlook folder</th><th>Time entries</th><th></th></tr>
+    <tr><th>Project</th><th>Stage</th><th>Dropbox folder</th><th>Outlook folder</th><th>Time entries</th><th>Reconstructed</th><th></th></tr>
     {% for r in rows %}
     <tr>
       <td><a href="{{ url_for('views.project', key=r.project['key']) }}">{{ r.project['title'] }}</a></td>
@@ -38,6 +50,8 @@
                  aria-label="Outlook folder for {{ r.project['title'] }}" required>
           <button class="btn small">{{ 'Change' if r.outlook else 'Link' }}</button></form></td>
       <td>{{ r.entries }}{% if r.hours %} <span class="muted">({{ r.hours }} h)</span>{% endif %}</td>
+      <td>{% if r.reconstructed == 'running' %}running…{% elif r.reconstructed == 'error' %}<a class="overdue" href="{{ url_for('views.reconstruct_page', key=r.project['key']) }}">error</a>
+        {% elif r.reconstructed %}{{ r.reconstructed }}{% else %}<a href="{{ url_for('views.reconstruct_page', key=r.project['key']) }}">not yet</a>{% endif %}</td>
       <td><form method="get" action="{{ url_for('views.merge_projects') }}" class="inline">
         <input type="hidden" name="other" value="{{ r.project['key'] }}">
         <select name="keep" aria-label="Merge {{ r.project['title'] }} into"><option value="">Merge into…</option>

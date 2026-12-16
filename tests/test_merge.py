@@ -87,3 +87,25 @@ def test_link_outlook_folder_from_check_page(tmp_path, monkeypatch):
                                      "back": "/projects/check"})
     assert Store([str(root)]).project(key)["meta"]["outlook_folder"] == "Amaral - 41018110 TBI prognostication and ML"
     assert "Amaral - 41018110 TBI prognostication and ML" in c.text("/projects/check")
+
+
+def test_reconstruct_all(tmp_path):
+    import time
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_app import Client, make_app
+    from research_tracker import reconstruct
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    a = c.new_project("One", status="active")
+    b = c.new_project("Two", status="active")
+    c.new_project("Old", status="published")
+    assert "Reconstruct all current projects" in c.text("/projects/check")
+    c.post("/projects/reconstruct-all")
+    for _ in range(50):
+        if not reconstruct.queue_status()["running"]:
+            break
+        time.sleep(0.1)
+    s = Store([str(root)])
+    assert reconstruct.load_state(s.project(a)).get("last") and reconstruct.load_state(s.project(b)).get("last")
+    assert not reconstruct.load_state(s.project("old")).get("last")  # published: not current
+    assert reconstruct.run_all_in_background(s, [s.project(a)], None, lambda p: "") == 0  # done before: skipped

@@ -447,10 +447,33 @@ def projects_check():
         rows.append({"project": p, "folder": os.path.relpath(p["path"], os.path.dirname(os.path.dirname(p["path"]))),
                      "outlook": outlook_of.get(p["key"]) or ([named] if named else []), "entries": len(work),
                      "hours": round(sum(t["hours"] or 0 for t in work), 1)})
+    for r in rows:
+        last = reconstruct.load_state(r["project"]).get("last") or {}
+        r["reconstructed"] = "running" if reconstruct.running(r["project"]) else (
+            "error" if last.get("error") else (last.get("at", "")[:10] if last else ""))
     return render_template("projects_check.html", rows=rows, duplicates=merge_mod.likely_duplicates(projects),
+                           queue=reconstruct.queue_status(),
                            loose=g.store.candidate_folders(),
                            unlinked=[f for f in folders if not f["project"] and f["how"] != "not a project"],
                            outlook_names=[f["name"] for f in folders if f["how"] != "not a project"])
+
+
+@bp.route("/projects/reconstruct-all", methods=("POST",))
+def reconstruct_all():
+    """Reconstruct the earlier work of every current project, one after another, in the background."""
+    projects = [p for p in g.store.projects() if p["writable"] and p["status"] in outlookmail.ACTIVE]
+    make_client = dropboxapi.Client if dropboxapi.connected() else None
+    n = reconstruct.run_all_in_background(g.store, projects, make_client, dropbox_path,
+                                          rebuild=bool(request.form.get("rebuild")))
+    if n:
+        flash(f"Reconstructing {n} project{'s' if n != 1 else ''} in the background, one after another"
+              + ("" if make_client else " (code commits only: connect the Mac app to Dropbox for file history)")
+              + ". Reload this page to follow it.")
+    elif reconstruct.queue_status()["running"]:
+        flash("It's already running.")
+    else:
+        flash("Every current project has been reconstructed already (tick Rebuild to redo them).")
+    return redirect(url_for("views.projects_check"))
 
 
 @bp.route("/projects/merge", methods=("GET", "POST"))

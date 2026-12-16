@@ -197,6 +197,43 @@ def running(proj):
     return proj["path"] in _running
 
 
+_queue = {"todo": [], "done": 0, "total": 0, "running": False}
+
+
+def run_all_in_background(store, projects, make_client, dropbox_path_of, rebuild=False):
+    """Reconstruct several projects one after another in one background thread (each with its default period).
+    Projects reconstructed before are skipped unless `rebuild`. Returns how many were queued."""
+    todo = [p for p in projects if rebuild or not load_state(p).get("last")]
+    if _queue["running"] or not todo:
+        return 0
+    _queue.update(todo=[p["title"] for p in todo], done=0, total=len(todo), running=True)
+
+    def work():
+        try:
+            client = make_client() if make_client else None
+            for proj in todo:
+                _running.add(proj["path"])
+                since, until = default_period(proj)
+                try:
+                    run(store, proj, since, until, client, dropbox_path_of(proj["path"]))
+                except Exception as e:
+                    _save(proj, {**load_state(proj), "last": {"at": datetime.now().isoformat(timespec="seconds"),
+                                                             "error": str(e), "since": since.isoformat(),
+                                                             "until": until.isoformat()}})
+                finally:
+                    _running.discard(proj["path"])
+                    _queue["done"] += 1
+        finally:
+            _queue["running"] = False
+
+    threading.Thread(target=work, name="reconstruct-all", daemon=True).start()
+    return len(todo)
+
+
+def queue_status():
+    return dict(_queue)
+
+
 # --------------------------------------------------------------------------- filling gaps in live tracking
 
 def fill_in_project(proj, since, until, client, dropbox_path):
