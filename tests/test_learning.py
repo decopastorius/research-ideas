@@ -79,3 +79,20 @@ def test_learned_page(tmp_path):
     import json
     assert json.loads((tmp_path / "settings-Alice.json").read_text())["auto_confirm"] is True
     assert "See and change" in c.text("/settings")
+
+
+def test_time_sheet_explains_how_activities_were_assigned(tmp_path):
+    from docx import Document
+    from research_tracker import sred
+    store, (p,) = setup(tmp_path, "P")
+    store.update_project(p, sred=True)
+    p = store.project(p["key"])
+    store.log(p, "Chosen", kind="work", auto=False, when="2026-11-02", hours=1, start="09:00", end="10:00",
+              activity="Data Analysis")
+    store.log(p, "Suggested", kind="work", auto=False, when="2026-11-03", hours=1, start="09:00", end="10:00",
+              activity="Study Design", activity_by="auto", activity_why="files in 02_literature (high confidence)")
+    sred.generate(store, p, 2026)
+    doc = Document(str(tmp_path / "root" / "p" / "SR&ED" / "2026" / "271 Time sheet 2026.docx"))
+    text = "\n".join(x.text for x in doc.paragraphs) + "\n".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
+    assert "How activities were assigned" in text and "suggested by Research Tracker from the work recorded" in text
+    assert "Study Design †" in text and "Suggested, not yet reviewed" in text

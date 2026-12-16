@@ -140,7 +140,7 @@ def to_docx(doc, path):
     d.save(path)
 
 
-_PDF_REPLACE = {"→": "->", "←": "<-", "≤": "<=", "≥": ">=", "–": "-", "—": "-",
+_PDF_REPLACE = {"\u2020": "+", "→": "->", "←": "<-", "≤": "<=", "≥": ">=", "–": "-", "—": "-",
                 "‘": "'", "’": "'", "“": '"', "”": '"', "…": "...", "•": "-",
                 "✓": "x", "≈": "~", "≠": "!=", " ": " ", " ": " "}
 
@@ -337,6 +337,20 @@ def timesheet_doc(store, proj, year):
     d.p("Hours are recorded in Research Tracker as they happen (timer, work log or calendar meeting) and each entry is "
         f"kept as a separate dated file. SR&ED hours are those classified under one of the SR&ED activities; time marked "
         f"'{NON_SRED}' is shown separately, and entries not yet classified are listed as 'not classified'.", muted=True)
+    suggested = [e for e in entries if e.get("activity_by") == "auto"]
+    unreviewed = [e for e in suggested if not (e.get("history") or "").strip()]
+    auto_confirmed = [e for e in suggested if "confirmed automatically" in (e.get("history") or "")]
+    if suggested:
+        d.h("How activities were assigned")
+        d.p("Each entry's activity was either chosen by the investigator or suggested by Research Tracker from the work "
+            "recorded during the entry (the files and folders worked on and how often they were saved, what the code "
+            "changes did, commit messages, the topics of correspondence, and the investigator's own note), with the "
+            "reasons kept alongside, and reviewed by the investigator: suggestions are confirmed or corrected, and every "
+            "correction is recorded in the entry's history.", muted=True)
+        d.kv([("Chosen by the investigator", str(len(entries) - len(suggested))),
+              ("Suggested, then confirmed or corrected", str(len(suggested) - len(unreviewed) - len(auto_confirmed))),
+              ("Suggested, confirmed automatically (high confidence, after a day)", str(len(auto_confirmed))),
+              ("Suggested, not yet reviewed (marked \u2020)", str(len(unreviewed)))])
     by_act = hours_by(entries, lambda e: e["activity"] or "(not classified)")
     d.h("Hours by SR&ED activity")
     d.table(["Activity", "Hours", "Share of SR&ED hours"],
@@ -351,7 +365,8 @@ def timesheet_doc(store, proj, year):
     d.table(["Month", "Hours"], [[m, fmt_hours(h)] for m, h in sorted(by_month.items())], [50, 50])
     d.h("Time entries")
     d.table(["Date", "Start", "End", "Hours", "Activity", "Description", "Source"],
-            [[e["date"], e["start"], e["end"], fmt_hours(e["hours"] or 0), e["activity"] or "(not classified)",
+            [[e["date"], e["start"], e["end"], fmt_hours(e["hours"] or 0),
+              (e["activity"] or "(not classified)") + (" \u2020" if e in unreviewed else ""),
               e["text"] + evidence_count(e, sessions) + (" *" if e.get("history") else ""), e["source"] or "manual"]
              for e in entries], [12, 7, 7, 7, 17, 38, 12])
     if not entries:

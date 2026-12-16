@@ -439,6 +439,28 @@ subscribing to outside calendars; if yours does, use batches.
 with only the entries not sent before. Open it with Outlook (right-click › Open With ›
 Microsoft Outlook).
 
+## Activities chosen for you
+Start the timer (or log time) without choosing an activity ("Decide for me", the default) and
+Research Tracker suggests one, about 30 minutes after the entry ends, from what you actually did:
+the folders and files you worked on and how often you saved them, what your code changes do (the
+identifiers on the lines you added, in code files only; data files are never opened), commit
+messages, the topics of emails folded into the entry, and your own note. Reading and annotating
+papers is Study Design; cohort-building code is Data Collection; models are Statistical/Mathematical
+Modeling; tests on synthetic data are Testing; figures and tables are Preliminary Results;
+manuscripts and admin are Not SR&ED, and so on. With nothing recorded, it goes by what you've
+mostly been doing on that project lately.
+
+- The suggestion shows on the timeline with its reason and confidence, marked **to check**.
+  Confirm it (one at a time or in a batch), or pick another activity with **Edit**: an activity
+  you choose is never changed again.
+- A mixed entry (say an hour of reading, then two of cohort code) is split by activity: the app's
+  own entries automatically, yours with one click (**Split it like this**).
+- Each correction teaches it (more strongly for that project); **Settings › Activity suggestions**
+  shows how often its suggestions were right, what it has learned, and a switch to confirm
+  high-confidence suggestions for you after a day (off until you've seen they're reliable).
+- The SR&ED time sheet explains the method and counts entries chosen by you, suggested and
+  confirmed, confirmed automatically, and not yet reviewed (marked †).
+
 ## More than one computer
 Install Research Tracker on each Mac you use; they share everything through Dropbox, including the
 running timer (start it on one, stop it on another, or on the phone) and the menu bar icon. Only
