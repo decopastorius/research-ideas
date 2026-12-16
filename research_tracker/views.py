@@ -421,8 +421,11 @@ def link_outlook_folder():
                 g.store.update_project(other, outlook_folder="")
         g.store.update_project(proj, outlook_folder=name)
         r = outlookfolders.scan(g.store)
+        known = name in {f["name"] for f in outlookfolders.overview(g.store) if f["seen"]}
         flash(f"Linked \u201c{name}\u201d to {proj['title']}: {r['entries']} time entr{'y' if r['entries'] == 1 else 'ies'} from "
-              f"{r['emails']} email{'' if r['emails'] == 1 else 's'} so far.")
+              f"{r['emails']} email{'' if r['emails'] == 1 else 's'} so far." if known else
+              f"Linked \u201c{name}\u201d to {proj['title']}. The email flow hasn't sent that folder yet: check the name matches "
+              "Outlook exactly; its emails arrive with the next nightly run.")
     back = request.form.get("back", "")
     return redirect(back if back.startswith("/") and not back.startswith("//") else url_for("views.dashboard") + "#outlook-folders")
 
@@ -446,7 +449,8 @@ def projects_check():
                      "hours": round(sum(t["hours"] or 0 for t in work), 1)})
     return render_template("projects_check.html", rows=rows, duplicates=merge_mod.likely_duplicates(projects),
                            loose=g.store.candidate_folders(),
-                           unlinked=[f for f in folders if not f["project"] and f["how"] != "not a project"])
+                           unlinked=[f for f in folders if not f["project"] and f["how"] != "not a project"],
+                           outlook_names=[f["name"] for f in folders if f["how"] != "not a project"])
 
 
 @bp.route("/projects/merge", methods=("GET", "POST"))

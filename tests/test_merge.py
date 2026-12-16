@@ -71,3 +71,19 @@ def test_pages(tmp_path):
     assert r.status_code == 302 and Store([str(root)]).project(b) is None
     assert "Check projects" in c.text("/settings")
     assert c.get("/projects/merge?keep=&other=" + a).status_code == 302  # nothing chosen: back to the check page
+
+
+def test_link_outlook_folder_from_check_page(tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.dirname(__file__))
+    from test_app import Client, make_app
+    from research_tracker import outlookfolders
+    monkeypatch.setattr(outlookfolders, "STATE", str(tmp_path / "state.json"))
+    app, root = make_app(tmp_path)
+    c = Client(app)
+    key = c.new_project("Amaral - 41018110 TBI prognostication and ML 410018110")
+    page = c.text("/projects/check")
+    assert 'placeholder="Outlook folder name"' in page
+    c.post("/outlook-folders/link", {"folder": "Amaral - 41018110 TBI prognostication and ML", "project": key,
+                                     "back": "/projects/check"})
+    assert Store([str(root)]).project(key)["meta"]["outlook_folder"] == "Amaral - 41018110 TBI prognostication and ML"
+    assert "Amaral - 41018110 TBI prognostication and ML" in c.text("/projects/check")
