@@ -77,7 +77,8 @@ def serve(background=False):
             return None
         return current_store()
 
-    activity.start_background(main_store, os.path.join(HOME, "activity-state.json"))
+    from research_tracker import reconstruct
+    activity.start_background(main_store, os.path.join(HOME, "activity-state.json"), fill_in=reconstruct.fill_in)
 
     def keep_feed_current():
         """Every few minutes: rewrite the time calendar file (it only changes when entries change), and on a

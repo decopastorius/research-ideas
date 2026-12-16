@@ -152,6 +152,15 @@ def find_repos(path):
     return repos + linked_repos(path)  # os.walk doesn't enter links
 
 
+def git_ignored(repo_path, rel):
+    """Whether git ignores this file in the repository (outputs, data links...)."""
+    try:
+        r = subprocess.run(["git", "-C", repo_path, "check-ignore", "-q", "--", rel], capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return True
+    return r.returncode == 0
+
+
 def git_commits(repo_path, since_days):
     """[(iso time, short hash, subject)] of commits in the last `since_days` days; [] if git isn't available."""
     try:
@@ -273,6 +282,79 @@ class Watcher:
             overlap.reconcile(store, proj)
             worklog.write_recent(store, proj)  # the day's work, with its files, into the lab notebook
         return len(events)
+
+    def record_changes(self, store, paths, now=None):
+        """Record saves reported as they happen (livewatch.py), at each file's real save time.
+        Returns the number of events recorded."""
+        now = now or time.time()
+        projects = [(os.path.realpath(p["path"]), p) for p in store.projects() if p["writable"]]
+        links = {}
+        for real, p in projects:
+            for link in linked_repos(p["path"]):
+                links[os.path.realpath(os.path.join(p["path"], link))] = (p, link)
+        found = {}
+        for path in paths:
+            real = os.path.realpath(path)
+            hit = None
+            for repo, (p, link) in links.items():
+                if real.startswith(repo + os.sep):
+                    inner = os.path.relpath(real, repo)
+                    if not inner.split(os.sep)[0] == ".git" and not git_ignored(repo, inner):
+                        hit = (p, f"{link}/{inner}")
+                    break
+            if hit is None:
+                for root, p in projects:
+                    if real.startswith(root + os.sep):
+                        hit = (p, os.path.relpath(real, root))
+                        break
+            if hit is None:
+                continue
+            p, rel = hit[0], hit[1].replace(os.sep, "/")
+            parts = rel.split("/")
+            if parts[0].lower() in APP_DIRS or any(x.startswith(".") or x.lower() in SKIP_DIRS or x.lower() == GENERATED
+                                                    for x in parts[:-1]):
+                continue
+            name = parts[-1]
+            key, opened = rel, False
+            if name.startswith("~$"):  # an Office lock file: its document was opened
+                try:
+                    doc = office_document(name, os.listdir(os.path.dirname(real)))
+                except OSError:
+                    doc = None
+                if not doc:
+                    continue
+                key, opened = OPEN + "/".join(parts[:-1] + [doc]), True
+            elif _skip_file(name):
+                continue
+            try:
+                mtime = os.path.getmtime(real)
+            except OSError:
+                continue  # deleted, or a temporary file already gone
+            st = self.state.setdefault(p["path"], {})
+            looked_before = "files" in st
+            files = st.setdefault("files", {})
+            prev = files.get(key)
+            if prev is not None and mtime <= prev + 1:
+                continue  # already recorded (several notices for one save)
+            files[key] = mtime
+            if mtime > now + 60 or (prev is None and mtime < now - BACKFILL_FILE_DAYS * 86400):
+                continue  # moved or copied in with an old date: not work done now
+            ev = {"t": _iso(mtime), "kind": "file", "path": key[len(OPEN):] if opened else key}
+            if opened:
+                ev["opened"] = True
+            elif prev is None and looked_before:
+                ev["new"] = True
+            found.setdefault(p["path"], (p, []))[1].append(ev)
+        for p, evs in found.values():
+            append_events(p, evs)
+            from . import pdfnotes
+            for e in evs:
+                if not e.get("opened") and e["path"].lower().endswith(".pdf"):
+                    pdfnotes.capture(p, e["path"])
+            write_sessions(p)
+        if found:
+            self.save()
+        return sum(len(evs) for _, evs in found.values())
 
     def scan_all(self, store, now=None):
         """Scan the projects that are due: current ones every 15 minutes, old ones every 3 hours."""
@@ -474,20 +556,66 @@ def unlogged(store, proj, now=None):
 
 # --------------------------------------------------------------------------- background thread
 
-def start_background(get_store, state_path, interval=60):
-    """Every `interval` seconds, scan the projects that are due (see Watcher.scan_all), in a daemon thread."""
+def watched_folders(store):
+    """Folders to watch live: the project folders, and the code folders linked into projects."""
+    folders = list(store.roots)
+    for p in store.projects():
+        for link in linked_repos(p["path"]):
+            folders.append(os.path.realpath(os.path.join(p["path"], link)))
+    return folders
+
+
+GAP_SECONDS = 600  # this long without the watcher running (asleep, off): fill in from Dropbox's history
+
+
+def start_background(get_store, state_path, interval=60, fill_in=None):
+    """In a daemon thread: record saves as they happen (livewatch) every `interval` seconds, scan the projects
+    that are due (see Watcher.scan_all), and ask `fill_in(store, since, until)` to fill gaps (asleep, off,
+    another computer) from Dropbox's version history: after a gap, and for each finished day."""
+    from . import livewatch
     watcher = Watcher(state_path)
+    live = livewatch.LiveWatch()
 
     def loop():
+        n = 0
         while True:
             try:
                 store = get_store()
                 if store and store.roots:
+                    if n % 5 == 0:
+                        live.update(watched_folders(store))
+                    paths = livewatch.drain()
+                    if paths:
+                        watcher.record_changes(store, paths)
                     watcher.scan_all(store)
+                    _fill_gaps(watcher, store, fill_in)
+                else:
+                    livewatch.drain()  # second computer, or no folders: don't keep a backlog
             except Exception:  # never let a bad file stop the watcher
                 pass
+            n += 1
             time.sleep(interval)
 
     t = threading.Thread(target=loop, name="activity-watcher", daemon=True)
     t.start()
     return t
+
+
+def _fill_gaps(watcher, store, fill_in, now=None):
+    now = now or time.time()
+    meta = watcher.state.setdefault("_meta", {})
+    last = meta.get("heartbeat")
+    meta["heartbeat"] = now
+    if not fill_in:
+        return
+    todo = []
+    if last and now - last > GAP_SECONDS:  # asleep or off since `last`
+        todo.append((datetime.fromtimestamp(last - 300), datetime.fromtimestamp(now)))
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    if meta.get("filled_day") != yesterday:  # a finished day: saves on other computers too
+        d = date.fromisoformat(yesterday)
+        todo.append((datetime.combine(d, datetime.min.time()), datetime.combine(d + timedelta(days=1), datetime.min.time())))
+        meta["filled_day"] = yesterday
+    watcher.save()
+    for since, until in todo:
+        threading.Thread(target=fill_in, args=(store, since, until), name="fill-in", daemon=True).start()

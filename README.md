@@ -464,8 +464,12 @@ on the dashboard; a timer bar on every page shows what's running, with **Stop**.
 running time and activity. Its menu opens the timer, stops it (asking for the activity if needed),
 starts a new one, opens the app, or checks for updates.
 
-**File activity (Mac app).** While the desktop app runs, it checks current projects every 15
-minutes (published and parked ones every 3 hours) and records
+**File activity (Mac app).** While the desktop app runs, macOS tells it about every save the moment
+it happens, so each save is recorded at its real time (three saves of a figure are three events).
+A check every 15 minutes (published and parked projects every 3 hours) is the safety net. Saves made
+while the laptop was asleep or off, or on another computer, are filled in from Dropbox's version
+history after a gap and once a day for the day before (this needs the Mac app's Dropbox access,
+Settings › *Dropbox for the Mac app*). It records
 every file you save inside each project's folders, and every commit in git repositories
 inside them (including the code repository `04_code` links to). Opening a Word, Excel or
 PowerPoint document counts too, even without saving: Office keeps a hidden `~$` file next to it

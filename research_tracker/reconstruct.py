@@ -192,3 +192,47 @@ def run_in_background(store, proj, since, until, make_client, dropbox_path):
 
 def running(proj):
     return proj["path"] in _running
+
+
+# --------------------------------------------------------------------------- filling gaps in live tracking
+
+def fill_in_project(proj, since, until, client, dropbox_path):
+    """Add the saves Dropbox's version history has between since and until (datetimes) that the activity log
+    lacks: while this computer was off or asleep, or made on another computer. Returns how many were added."""
+    if not client or not dropbox_path:
+        return 0
+    have = [(e["path"], datetime.fromisoformat(e["t"])) for e in activity.read_events(proj, since.date().isoformat())
+            if e.get("kind") == "file"]
+    base = dropbox_path.rstrip("/")
+    new = []
+    for path, modified in client.list_files(base):
+        rel = path[len(base) + 1:] if path.lower().startswith(base.lower() + "/") else ""
+        if not rel or _skip(rel) or (modified and modified < since):
+            continue
+        for t in client.revisions(path):
+            if since <= t < until and not any(p == rel and abs((t - x).total_seconds()) < 90 for p, x in have):
+                new.append({"t": t.isoformat(timespec="seconds"), "kind": "file", "path": rel, "from_history": True})
+                have.append((rel, t))
+    if new:
+        activity.append_events(proj, sorted(new, key=lambda e: e["t"]))
+        activity.write_sessions(proj)
+    return len(new)
+
+
+def fill_in(store, since, until):
+    """Fill gaps for every current project (needs the Mac app's Dropbox access; silently does nothing without)."""
+    from . import dropboxapi
+    if not dropboxapi.connected():
+        return 0
+    try:
+        client = dropboxapi.Client()
+    except dropboxapi.DropboxError:
+        return 0
+    n = 0
+    for proj in store.projects():
+        if proj["writable"] and proj["status"] not in activity.OLD_STAGES:
+            try:
+                n += fill_in_project(proj, since, until, client, dropboxapi.dropbox_path(proj["path"]))
+            except Exception:  # Dropbox unreachable etc.: try again next time
+                continue
+    return n

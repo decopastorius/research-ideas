@@ -321,11 +321,7 @@ moved: @{utcNow()}"""
 
 
 def dropbox_path(local):
-    """A local folder's path as Dropbox shows it (/Projetos/Current/...), if it's inside Dropbox."""
-    for box in settings_mod.find_dropbox():
-        if local == box or local.startswith(box.rstrip(os.sep) + os.sep):
-            return "/" + os.path.relpath(local, box).replace(os.sep, "/")
-    return ""
+    return dropboxapi.dropbox_path(local)
 
 
 @bp.route("/automate")
